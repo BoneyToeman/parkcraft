@@ -5,10 +5,10 @@ import { DynamicItinerary } from './components/DynamicItinerary';
 import { UnlockModal } from './components/UnlockModal';
 import { calculateTrip, type CalcInputs } from './utils/calculator';
 
-type ActiveTab = 'calculator' | 'itinerary';
+type ActiveTab = 'itinerary' | 'calculator';
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('calculator');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('itinerary');
   const [isPro, setIsPro] = useState<boolean>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -32,11 +32,13 @@ export function App() {
     resort: 'wdw',
     adults: 2,
     kids: 2,
+    checkInDate: '2027-03-20',
+    checkOutDate: '2027-03-25',
     parkDays: 4,
-    nights: 5,
-    season: 'regular',
-    hotelTier: 'moderate',
-    diningStyle: 'mixed',
+    hotelId: 'wdw-caribbean',
+    selectedRestaurantIds: ['wdw-chefmickey', 'wdw-ohana'],
+    quickServicePerDay: 1,
+    snacksPerDay: 1,
     pace: 'rope_drop',
   });
 
@@ -68,19 +70,19 @@ export function App() {
           <nav className="nav-tabs" aria-label="Primary sections">
             <button
               type="button"
-              className={`nav-tab ${activeTab === 'calculator' ? 'active' : ''}`}
-              onClick={() => setActiveTab('calculator')}
-            >
-              <Calculator size={16} />
-              Trip &amp; ROI Calculator
-            </button>
-            <button
-              type="button"
               className={`nav-tab ${activeTab === 'itinerary' ? 'active' : ''}`}
               onClick={() => setActiveTab('itinerary')}
             >
               <CalendarRange size={16} />
-              Dynamic Itinerary
+              Dynamic Planner
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'calculator' ? 'active' : ''}`}
+              onClick={() => setActiveTab('calculator')}
+            >
+              <Calculator size={16} />
+              Trip &amp; Dining Calculator
             </button>
           </nav>
 
@@ -107,13 +109,7 @@ export function App() {
       </header>
 
       <main className="main-container">
-        {activeTab === 'calculator' ? (
-          <TripCalculator
-            inputs={calcInputs}
-            onChange={setCalcInputs}
-            onLaunchBuilder={() => setActiveTab('itinerary')}
-          />
-        ) : (
+        {activeTab === 'itinerary' ? (
           <DynamicItinerary
             key={`${calcInputs.resort}-${calcInputs.pace}`}
             initialResort={calcInputs.resort}
@@ -121,6 +117,12 @@ export function App() {
             initialUseLL={calcResults.llVerdict !== 'Skip & Rope Drop'}
             isPro={isPro}
             onRequestUnlock={() => setShowUnlockModal(true)}
+          />
+        ) : (
+          <TripCalculator
+            inputs={calcInputs}
+            onChange={setCalcInputs}
+            onLaunchBuilder={() => setActiveTab('itinerary')}
           />
         )}
       </main>

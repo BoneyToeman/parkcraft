@@ -16,18 +16,23 @@ export interface ItineraryItem {
   done: boolean;
   swappedFrom?: string;
   computedStartMin: number; // minutes from midnight
-  overClosing?: boolean;
+  fixedStartMin?: number; // pinned showtime (e.g. Nighttime Spectacular)
 }
 
 export interface ItineraryConfig {
   primaryParkId: ParkId;
   parkHop: boolean;
   hopParkIds: ParkId[];
-  arrivalTimeMin: number; // minutes from midnight, e.g. 540 = 9:00 AM
+  arrivalTimeMin: number;
   pace: PaceStyle;
   useLightningLane: boolean;
   minChildHeight: number;
   selectedRideIds: string[];
+}
+
+export interface GeneratedItinerary {
+  items: ItineraryItem[];
+  removedAttractions: string[];
 }
 
 export interface CapacityAnalysis {
@@ -38,7 +43,6 @@ export interface CapacityAnalysis {
   llRecommended: boolean;
   llBannerText: string;
   parkCloseMin: number;
-  overflowCount: number;
 }
 
 export function parseTimeToMin(hhmm: string): number {
@@ -56,10 +60,25 @@ export function formatMinutes(totalMin: number): string {
 }
 
 export function getParkCloseMin(parkId: ParkId): number {
-  // Typical closing times: AK 7:00 PM (1140), others 9:30 PM - 10:00 PM (1290 - 1320)
-  if (parkId === 'ak') return 19 * 60;
-  if (parkId === 'dl') return 23 * 60;
-  return 21 * 60 + 30;
+  if (parkId === 'ak') return 19 * 60; // 7:00 PM
+  if (parkId === 'dl') return 22 * 60 + 30; // 10:30 PM
+  return 21 * 60 + 30; // 9:30 PM
+}
+
+export function getNighttimeShowMin(parkId: ParkId): number {
+  switch (parkId) {
+    case 'ak':
+      return 18 * 60 + 30; // 6:30 PM Tree of Life Awakenings
+    case 'hs':
+      return 20 * 60 + 30; // 8:30 PM Fantasmic!
+    case 'dl':
+      return 21 * 60 + 30; // 9:30 PM Fireworks
+    case 'mk':
+    case 'epcot':
+    case 'dca':
+    default:
+      return 21 * 60; // 9:00 PM Happily Ever After / Luminous / World of Color
+  }
 }
 
 export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
@@ -78,8 +97,8 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
       (config.minChildHeight === 0 || a.minHeightInches <= config.minChildHeight)
   );
 
-  const walkBuffer = 12; // walking between attractions
-  const mealAndBreakMin = availableMinutes >= 360 ? 105 : availableMinutes >= 210 ? 50 : 0; // lunch + dinner/snack
+  const walkBuffer = 12;
+  const mealAndBreakMin = availableMinutes >= 360 ? 105 : availableMinutes >= 210 ? 50 : 0;
   const hopTransitMin =
     activeParks.length > 1
       ? (activeParks.length - 1) * (PARKS.find((p) => p.id === lastPark)?.resort === 'dlr' ? 15 : 40)
@@ -89,7 +108,9 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
   let llRideMin = 0;
 
   rides.forEach((ride, idx) => {
-    const isRopeDrop = idx === 0 && config.arrivalTimeMin <= parseTimeToMin(PARKS.find((p) => p.id === config.primaryParkId)!.typicalOpen);
+    const isRopeDrop =
+      idx === 0 &&
+      config.arrivalTimeMin <= parseTimeToMin(PARKS.find((p) => p.id === config.primaryParkId)!.typicalOpen);
     const standbyWait = isRopeDrop ? Math.max(12, Math.round(ride.standbyWaitMin * 0.4)) : ride.standbyWaitMin;
     const llWait =
       !isRopeDrop && (ride.llTier === 'multi' || ride.llTier === 'single')
@@ -126,47 +147,55 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
     llRecommended,
     llBannerText,
     parkCloseMin,
-    overflowCount: 0,
   };
 }
 
-export function generateItinerary(config: ItineraryConfig): ItineraryItem[] {
+export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   const primaryPark = PARKS.find((p) => p.id === config.primaryParkId)!;
   const activeParks = config.parkHop
     ? [config.primaryParkId, ...config.hopParkIds.filter((id) => id !== config.primaryParkId)]
     : [config.primaryParkId];
 
+  const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
   const parkCloseMin = Math.max(...activeParks.map(getParkCloseMin));
+  const showStartMin = getNighttimeShowMin(finalPark.id);
+  const showPrepMin = showStartMin - 25; // arrive 25 min before showtime
+
   const openMin = parseTimeToMin(primaryPark.typicalOpen);
   const isEarlyArrival = config.arrivalTimeMin <= openMin;
+  const walkBuffer = 12;
 
-  const rawItems: Omit<ItineraryItem, 'computedStartMin' | 'overClosing'>[] = [];
+  const rawItems: Omit<ItineraryItem, 'computedStartMin'>[] = [];
+  const removedAttractions: string[] = [];
+
+  let cursor = config.arrivalTimeMin;
   let lunchInserted = false;
   let dinnerInserted = false;
-  let elapsedEstimate = 0;
 
   activeParks.forEach((pId, parkIdx) => {
     const parkInfo = PARKS.find((p) => p.id === pId)!;
 
     if (parkIdx > 0) {
       const transitMin = parkInfo.resort === 'dlr' ? 15 : 40;
-      rawItems.push({
-        uid: `hop-${pId}-${parkIdx}`,
-        kind: 'transit',
-        title: `Park Hop to ${parkInfo.shortName}`,
-        parkId: pId,
-        land: parkInfo.resort === 'dlr' ? 'Esplanade Walk' : 'Disney Transit',
-        durationMin: transitMin,
-        waitMin: 0,
-        indoor: false,
-        strategyTag: 'Park Hop',
-        note:
-          parkInfo.resort === 'dlr'
-            ? 'Short 5–10 min walk across the Esplanade between Disneyland & DCA.'
-            : 'Allow 35–45 min for Skyliner, Monorail, or Disney Bus transfer.',
-        done: false,
-      });
-      elapsedEstimate += transitMin;
+      if (cursor + transitMin < showPrepMin) {
+        rawItems.push({
+          uid: `hop-${pId}-${parkIdx}`,
+          kind: 'transit',
+          title: `Park Hop to ${parkInfo.shortName}`,
+          parkId: pId,
+          land: parkInfo.resort === 'dlr' ? 'Esplanade Walk' : 'Disney Transit',
+          durationMin: transitMin,
+          waitMin: 0,
+          indoor: false,
+          strategyTag: 'Park Hop',
+          note:
+            parkInfo.resort === 'dlr'
+              ? 'Short 5–10 min walk across the Esplanade between Disneyland & DCA.'
+              : 'Allow 35–45 min for Skyliner, Monorail, or Disney Bus transfer.',
+          done: false,
+        });
+        cursor += transitMin + walkBuffer;
+      }
     }
 
     const parkRides = ATTRACTIONS.filter((a) => a.parkId === pId)
@@ -186,6 +215,51 @@ export function generateItinerary(config: ItineraryConfig): ItineraryItem[] {
         : useLL
           ? ride.llWaitMin
           : ride.standbyWaitMin;
+
+      const blockMin = waitMin + ride.durationMin + walkBuffer;
+
+      // Check if we need to insert Lunch or Dinner first
+      if (!lunchInserted && cursor >= 11 * 60 + 30 && cursor <= 14 * 60 + 30 && cursor + 55 < showPrepMin) {
+        lunchInserted = true;
+        rawItems.push({
+          uid: 'meal-lunch',
+          kind: 'meal',
+          title: 'Lunch Break + Mobile Order',
+          parkId: pId,
+          land: parkInfo.shortName,
+          durationMin: 45,
+          waitMin: 10,
+          indoor: true,
+          strategyTag: 'Break',
+          note: 'Order 20 minutes ahead in the Disney app to skip the counter line.',
+          done: false,
+        });
+        cursor += 55 + walkBuffer;
+      }
+
+      if (!dinnerInserted && cursor >= 17 * 60 && cursor + 55 < showPrepMin) {
+        dinnerInserted = true;
+        rawItems.push({
+          uid: 'meal-dinner',
+          kind: 'meal',
+          title: 'Dinner & Evening Reset',
+          parkId: pId,
+          land: parkInfo.shortName,
+          durationMin: 45,
+          waitMin: 10,
+          indoor: true,
+          strategyTag: 'Break',
+          note: 'Eat before the nighttime show rush.',
+          done: false,
+        });
+        cursor += 55 + walkBuffer;
+      }
+
+      // Check if this attraction fits before the nighttime show / park close
+      if (cursor + blockMin > showPrepMin) {
+        removedAttractions.push(ride.name);
+        return;
+      }
 
       const strategyTag: ItineraryItem['strategyTag'] = isRopeDrop
         ? 'Rope Drop'
@@ -210,83 +284,71 @@ export function generateItinerary(config: ItineraryConfig): ItineraryItem[] {
         done: false,
       });
 
-      elapsedEstimate += waitMin + ride.durationMin + 12;
-
-      const projectedClock = config.arrivalTimeMin + elapsedEstimate;
-      if (!lunchInserted && projectedClock >= 11 * 60 + 30 && projectedClock <= 15 * 60) {
-        lunchInserted = true;
-        rawItems.push({
-          uid: 'meal-lunch',
-          kind: 'meal',
-          title: 'Lunch Break + Mobile Order',
-          parkId: pId,
-          land: parkInfo.shortName,
-          durationMin: 45,
-          waitMin: 10,
-          indoor: true,
-          strategyTag: 'Break',
-          note: 'Order 20 minutes ahead in the Disney app to skip the counter line.',
-          done: false,
-        });
-        elapsedEstimate += 55;
-      }
-
-      if (!dinnerInserted && projectedClock >= 17 * 60) {
-        dinnerInserted = true;
-        rawItems.push({
-          uid: 'meal-dinner',
-          kind: 'meal',
-          title: 'Dinner & Evening Reset',
-          parkId: pId,
-          land: parkInfo.shortName,
-          durationMin: 45,
-          waitMin: 10,
-          indoor: true,
-          strategyTag: 'Break',
-          note: 'Eat before the nighttime show rush.',
-          done: false,
-        });
-        elapsedEstimate += 55;
-      }
+      cursor += blockMin;
     });
   });
 
-  // Add Nighttime Finale at the final park if time permits
-  const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
-  rawItems.push({
-    uid: 'finale-night',
-    kind: 'finale',
-    title: `${finalPark.shortName} Nighttime Spectacular`,
-    parkId: finalPark.id,
-    land: `${finalPark.shortName} • Central Hub`,
-    durationMin: 30,
-    waitMin: 20,
-    indoor: false,
-    strategyTag: 'Nighttime',
-    note: finalPark.fireworksNote,
-    done: false,
-  });
+  // If there is a gap > 30 min before the nighttime show prep, add an evening stroll/snack buffer
+  if (showPrepMin - cursor >= 30) {
+    rawItems.push({
+      uid: 'break-evening-buffer',
+      kind: 'break',
+      title: 'Evening Stroll, Snacks & Spot Prep',
+      parkId: finalPark.id,
+      land: `${finalPark.shortName} • Main Hub`,
+      durationMin: showPrepMin - cursor,
+      waitMin: 0,
+      indoor: false,
+      strategyTag: 'Break',
+      note: 'Grab a snack, browse shops, and head toward your viewing spot before the crowd builds.',
+      done: false,
+    });
+  }
 
-  return recalculateTimeline(rawItems, config.arrivalTimeMin, 0, parkCloseMin);
+  // Pin Nighttime Spectacular to its actual showtime!
+  if (config.arrivalTimeMin <= showStartMin) {
+    rawItems.push({
+      uid: 'finale-night',
+      kind: 'finale',
+      title: `${finalPark.shortName} Nighttime Spectacular`,
+      parkId: finalPark.id,
+      land: `${finalPark.shortName} • Central Hub`,
+      durationMin: 25,
+      waitMin: 25,
+      indoor: false,
+      strategyTag: 'Nighttime',
+      note: `${finalPark.fireworksNote} (Showtime: ${formatMinutes(showStartMin)} — arrive ~25 min early).`,
+      done: false,
+      fixedStartMin: showStartMin,
+    });
+  }
+
+  return {
+    items: recalculateTimeline(rawItems, config.arrivalTimeMin, 0, parkCloseMin),
+    removedAttractions,
+  };
 }
 
 export function recalculateTimeline(
-  items: Omit<ItineraryItem, 'computedStartMin' | 'overClosing'>[] | ItineraryItem[],
+  items: Omit<ItineraryItem, 'computedStartMin'>[] | ItineraryItem[],
   startMinute: number,
   delayMinutes: number,
-  parkCloseMin: number = 21 * 60 + 30
+  _parkCloseMin: number = 21 * 60 + 30
 ): ItineraryItem[] {
   const walkBuffer = 12;
   let cursor = startMinute + delayMinutes;
 
   return items.map((item) => {
+    if (item.fixedStartMin !== undefined) {
+      const computedStartMin = item.fixedStartMin;
+      cursor = item.fixedStartMin + item.durationMin + walkBuffer;
+      return { ...item, computedStartMin };
+    }
     const computedStartMin = cursor;
-    const overClosing = item.kind === 'attraction' && computedStartMin > parkCloseMin;
     cursor += item.waitMin + item.durationMin + walkBuffer;
     return {
       ...item,
       computedStartMin,
-      overClosing,
     };
   });
 }

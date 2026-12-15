@@ -116,17 +116,25 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   });
   const [justSavedDay, setJustSavedDay] = useState<number | null>(null);
 
-  const [items, setItems] = useState<ItineraryItem[]>(() =>
-    generateItinerary({
-      primaryParkId: initialResort === 'wdw' ? 'mk' : 'dl',
-      parkHop: false,
-      hopParkIds: [],
-      arrivalTimeMin: 9 * 60,
-      pace: initialPace,
-      useLightningLane: false,
-      minChildHeight: 0,
-      selectedRideIds: DEFAULT_SELECTED[initialResort === 'wdw' ? 'mk' : 'dl'],
-    })
+  const initialGenerated = useMemo(
+    () =>
+      generateItinerary({
+        primaryParkId: initialResort === 'wdw' ? 'mk' : 'dl',
+        parkHop: false,
+        hopParkIds: [],
+        arrivalTimeMin: 9 * 60,
+        pace: initialPace,
+        useLightningLane: false,
+        minChildHeight: 0,
+        selectedRideIds: DEFAULT_SELECTED[initialResort === 'wdw' ? 'mk' : 'dl'],
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [items, setItems] = useState<ItineraryItem[]>(initialGenerated.items);
+  const [removedAttractions, setRemovedAttractions] = useState<string[]>(
+    initialGenerated.removedAttractions
   );
 
   const activeParks = useMemo(
@@ -174,18 +182,18 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
     setDelayMin(0);
     setRainMode(false);
-    setItems(
-      generateItinerary({
-        primaryParkId: nextParkId,
-        parkHop: nextParkHop,
-        hopParkIds: nextHopIds,
-        arrivalTimeMin: nextArrival,
-        pace: initialPace,
-        useLightningLane: nextLL,
-        minChildHeight: nextHeight,
-        selectedRideIds: nextRides,
-      })
-    );
+    const generated = generateItinerary({
+      primaryParkId: nextParkId,
+      parkHop: nextParkHop,
+      hopParkIds: nextHopIds,
+      arrivalTimeMin: nextArrival,
+      pace: initialPace,
+      useLightningLane: nextLL,
+      minChildHeight: nextHeight,
+      selectedRideIds: nextRides,
+    });
+    setItems(generated.items);
+    setRemovedAttractions(generated.removedAttractions);
   };
 
   const handleResortChange = (r: ResortId) => {
@@ -899,7 +907,29 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             </form>
           )}
 
-          {/* Requirement #6: Full-day timeline (no 4-item cutoff) */}
+          {removedAttractions.length > 0 && (
+            <div
+              className="verdict-box selective"
+              style={{ marginBottom: 14, borderColor: '#f59e0b' }}
+            >
+              <div className="verdict-header">
+                <strong style={{ fontSize: '0.9rem', color: 'var(--warning)' }}>
+                  Not Enough Time for All Selections
+                </strong>
+                <span className="verdict-badge">
+                  {removedAttractions.length} Removed
+                </span>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-primary)' }}>
+                Some of your selections were removed from your itinerary due to there not being
+                enough time before the nighttime show / park close:{' '}
+                <strong>{removedAttractions.join(', ')}</strong>. Try arriving earlier, switching to
+                Lightning Lane, or removing a Park Hop.
+              </p>
+            </div>
+          )}
+
+          {/* Full-day timeline */}
           <div className="timeline-list">
             {items.map((item, idx) => {
               const isNext = idx === nextUpIndex;
@@ -936,14 +966,6 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       )}
                       {item.indoor && item.kind === 'attraction' && (
                         <span className="tag tag-indoor">Indoor</span>
-                      )}
-                      {item.overClosing && (
-                        <span
-                          className="tag"
-                          style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}
-                        >
-                          Past Park Close
-                        </span>
                       )}
                       {item.swappedFrom && (
                         <span className="tag tag-swapped">{item.swappedFrom}</span>

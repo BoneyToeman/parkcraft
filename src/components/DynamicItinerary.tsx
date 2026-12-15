@@ -2,31 +2,49 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  BookmarkCheck,
+  Calendar,
   Check,
-  CloudRain,
   Clock,
-  Lock,
+  CloudRain,
   Plus,
   Printer,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import { ATTRACTIONS, PARKS, type ParkId, type ResortId } from '../data/parks';
 import type { PaceStyle } from '../utils/calculator';
 import {
+  analyzeDayCapacity,
   findSwapAttraction,
   formatMinutes,
   generateItinerary,
+  getParkCloseMin,
   recalculateTimeline,
   type ItineraryItem,
 } from '../utils/itinerary';
 
+export interface SavedDayPlan {
+  dayIndex: number;
+  dateLabel: string;
+  resort: ResortId;
+  primaryParkId: ParkId;
+  parkHop: boolean;
+  hopParkIds: ParkId[];
+  arrivalTimeMin: number;
+  useLL: boolean;
+  minChildHeight: number;
+  selectedRides: string[];
+  items: ItineraryItem[];
+}
+
 interface DynamicItineraryProps {
   initialResort: ResortId;
   initialPace: PaceStyle;
-  initialUseLL: boolean;
+  checkInDate: string;
+  parkDays: number;
   isPro: boolean;
   onRequestUnlock: () => void;
 }
@@ -40,17 +58,40 @@ const DEFAULT_SELECTED: Record<ParkId, string[]> = {
   dca: ['dca-racers', 'dca-guardians', 'dca-incredicoaster', 'dca-web', 'dca-soarin', 'dca-midway'],
 };
 
+const ARRIVAL_OPTIONS = [
+  { min: 7 * 60 + 30, label: '7:30 AM (Early Entry)' },
+  { min: 8 * 60, label: '8:00 AM' },
+  { min: 8 * 60 + 30, label: '8:30 AM' },
+  { min: 9 * 60, label: '9:00 AM (Standard Open)' },
+  { min: 9 * 60 + 30, label: '9:30 AM' },
+  { min: 10 * 60, label: '10:00 AM' },
+  { min: 11 * 60, label: '11:00 AM' },
+  { min: 12 * 60, label: '12:00 PM (Noon)' },
+  { min: 13 * 60, label: '1:00 PM' },
+  { min: 14 * 60, label: '2:00 PM' },
+];
+
+function getDayDateLabel(checkInIso: string, dayOffset: number): string {
+  const [y, m, d] = checkInIso.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + dayOffset);
+  return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   initialResort,
   initialPace,
-  initialUseLL,
+  checkInDate,
+  parkDays,
   isPro,
   onRequestUnlock,
 }) => {
   const [resort, setResort] = useState<ResortId>(initialResort);
   const [parkId, setParkId] = useState<ParkId>(initialResort === 'wdw' ? 'mk' : 'dl');
-  const [pace, setPace] = useState<PaceStyle>(initialPace);
-  const [useLL, setUseLL] = useState<boolean>(initialUseLL);
+  const [parkHop, setParkHop] = useState<boolean>(false);
+  const [hopParkIds, setHopParkIds] = useState<ParkId[]>([]);
+  const [arrivalTimeMin, setArrivalTimeMin] = useState<number>(9 * 60);
+  // Requirement #2: Initial page load to Standby Only
+  const [useLL, setUseLL] = useState<boolean>(false);
   const [minChildHeight, setMinChildHeight] = useState<number>(0);
   const [selectedRides, setSelectedRides] = useState<string[]>(
     DEFAULT_SELECTED[initialResort === 'wdw' ? 'mk' : 'dl']
@@ -63,41 +104,83 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const [customTitle, setCustomTitle] = useState<string>('');
   const [customDur, setCustomDur] = useState<number>(45);
 
+  // Requirement #5: Saved Trip Calendar
+  const [activeDayIndex, setActiveDayIndex] = useState<number>(0);
+  const [savedCalendar, setSavedCalendar] = useState<Record<number, SavedDayPlan>>(() => {
+    try {
+      const raw = localStorage.getItem('parkcraft_saved_calendar');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [justSavedDay, setJustSavedDay] = useState<number | null>(null);
+
   const [items, setItems] = useState<ItineraryItem[]>(() =>
     generateItinerary({
-      parkId: initialResort === 'wdw' ? 'mk' : 'dl',
+      primaryParkId: initialResort === 'wdw' ? 'mk' : 'dl',
+      parkHop: false,
+      hopParkIds: [],
+      arrivalTimeMin: 9 * 60,
       pace: initialPace,
-      useLightningLane: initialUseLL,
+      useLightningLane: false,
       minChildHeight: 0,
       selectedRideIds: DEFAULT_SELECTED[initialResort === 'wdw' ? 'mk' : 'dl'],
     })
   );
 
-  const park = useMemo(() => PARKS.find((p) => p.id === parkId)!, [parkId]);
-  const parkAttractions = useMemo(
-    () => ATTRACTIONS.filter((a) => a.parkId === parkId),
-    [parkId]
+  const activeParks = useMemo(
+    () => (parkHop ? [parkId, ...hopParkIds.filter((id) => id !== parkId)] : [parkId]),
+    [parkHop, parkId, hopParkIds]
   );
 
-  const baseStartMin = useMemo(() => {
-    const [h, m] = park.typicalOpen.split(':').map(Number);
-    const offset = pace === 'rope_drop' ? -15 : pace === 'standard' ? 45 : 120;
-    return h * 60 + m + offset;
-  }, [park, pace]);
+  const resortParks = useMemo(() => PARKS.filter((p) => p.resort === resort), [resort]);
+  const parkCloseMin = useMemo(
+    () => Math.max(...activeParks.map(getParkCloseMin)),
+    [activeParks]
+  );
 
-  const rebuildPlan = (
-    nextParkId: ParkId = parkId,
-    nextPace: PaceStyle = pace,
-    nextLL: boolean = useLL,
-    nextHeight: number = minChildHeight,
-    nextRides: string[] = selectedRides
-  ) => {
+  const capacity = useMemo(
+    () =>
+      analyzeDayCapacity({
+        primaryParkId: parkId,
+        parkHop,
+        hopParkIds,
+        arrivalTimeMin,
+        pace: initialPace,
+        useLightningLane: useLL,
+        minChildHeight,
+        selectedRideIds: selectedRides,
+      }),
+    [parkId, parkHop, hopParkIds, arrivalTimeMin, initialPace, useLL, minChildHeight, selectedRides]
+  );
+
+  const rebuildPlan = (overrides?: {
+    parkId?: ParkId;
+    parkHop?: boolean;
+    hopParkIds?: ParkId[];
+    arrivalTimeMin?: number;
+    useLL?: boolean;
+    minChildHeight?: number;
+    selectedRides?: string[];
+  }) => {
+    const nextParkId = overrides?.parkId ?? parkId;
+    const nextParkHop = overrides?.parkHop ?? parkHop;
+    const nextHopIds = overrides?.hopParkIds ?? hopParkIds;
+    const nextArrival = overrides?.arrivalTimeMin ?? arrivalTimeMin;
+    const nextLL = overrides?.useLL ?? useLL;
+    const nextHeight = overrides?.minChildHeight ?? minChildHeight;
+    const nextRides = overrides?.selectedRides ?? selectedRides;
+
     setDelayMin(0);
     setRainMode(false);
     setItems(
       generateItinerary({
-        parkId: nextParkId,
-        pace: nextPace,
+        primaryParkId: nextParkId,
+        parkHop: nextParkHop,
+        hopParkIds: nextHopIds,
+        arrivalTimeMin: nextArrival,
+        pace: initialPace,
         useLightningLane: nextLL,
         minChildHeight: nextHeight,
         selectedRideIds: nextRides,
@@ -109,16 +192,39 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     setResort(r);
     const firstPark: ParkId = r === 'wdw' ? 'mk' : 'dl';
     setParkId(firstPark);
+    setParkHop(false);
+    setHopParkIds([]);
     const defs = DEFAULT_SELECTED[firstPark];
     setSelectedRides(defs);
-    rebuildPlan(firstPark, pace, useLL, minChildHeight, defs);
+    rebuildPlan({ parkId: firstPark, parkHop: false, hopParkIds: [], selectedRides: defs });
   };
 
   const handleParkChange = (p: ParkId) => {
     setParkId(p);
-    const defs = DEFAULT_SELECTED[p];
+    const nextHop = hopParkIds.filter((id) => id !== p);
+    setHopParkIds(nextHop);
+    const defs = [...DEFAULT_SELECTED[p], ...nextHop.flatMap((hp) => DEFAULT_SELECTED[hp].slice(0, 3))];
     setSelectedRides(defs);
-    rebuildPlan(p, pace, useLL, minChildHeight, defs);
+    rebuildPlan({ parkId: p, hopParkIds: nextHop, selectedRides: defs });
+  };
+
+  const toggleHopPark = (hp: ParkId) => {
+    const exists = hopParkIds.includes(hp);
+    const nextHop = exists ? hopParkIds.filter((id) => id !== hp) : [...hopParkIds, hp];
+    setHopParkIds(nextHop);
+    let nextRides = [...selectedRides];
+    if (!exists) {
+      // Pre-add top 3 rides from the hopped park for convenience
+      const extras = DEFAULT_SELECTED[hp].slice(0, 3).filter((id) => !nextRides.includes(id));
+      nextRides = [...nextRides, ...extras];
+    } else {
+      const removedParkRideIds = new Set(
+        ATTRACTIONS.filter((a) => a.parkId === hp).map((a) => a.id)
+      );
+      nextRides = nextRides.filter((id) => !removedParkRideIds.has(id));
+    }
+    setSelectedRides(nextRides);
+    rebuildPlan({ hopParkIds: nextHop, selectedRides: nextRides });
   };
 
   const toggleRideChip = (id: string) => {
@@ -126,12 +232,12 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       ? selectedRides.filter((r) => r !== id)
       : [...selectedRides, id];
     setSelectedRides(next);
-    rebuildPlan(parkId, pace, useLL, minChildHeight, next);
+    rebuildPlan({ selectedRides: next });
   };
 
   const applyDelay = (nextDelay: number) => {
     setDelayMin(nextDelay);
-    setItems((prev) => recalculateTimeline(prev, baseStartMin, nextDelay));
+    setItems((prev) => recalculateTimeline(prev, arrivalTimeMin, nextDelay, parkCloseMin));
   };
 
   const toggleRainMode = () => {
@@ -149,7 +255,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const updated = prev.map((item) => {
         if (item.done || item.kind !== 'attraction' || item.indoor) return item;
         const swap = findSwapAttraction(
-          parkId,
+          activeParks,
           item.attractionId,
           existingIds,
           minChildHeight,
@@ -160,7 +266,8 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         return {
           ...item,
           title: swap.name,
-          land: swap.land,
+          parkId: swap.parkId,
+          land: `${PARKS.find((p) => p.id === swap.parkId)?.shortName} • ${swap.land}`,
           attractionId: swap.id,
           durationMin: swap.durationMin,
           waitMin: useLL && swap.llTier !== 'standby' ? swap.llWaitMin : swap.standbyWaitMin,
@@ -169,7 +276,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           swappedFrom: `Rain swap (was ${item.title})`,
         };
       });
-      return recalculateTimeline(updated, baseStartMin, delayMin);
+      return recalculateTimeline(updated, arrivalTimeMin, delayMin, parkCloseMin);
     });
   };
 
@@ -181,7 +288,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const updated = prev.map((item) => {
         if (item.uid !== uid) return item;
         const swap = findSwapAttraction(
-          parkId,
+          activeParks,
           item.attractionId,
           existingIds,
           minChildHeight,
@@ -191,7 +298,8 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         return {
           ...item,
           title: swap.name,
-          land: swap.land,
+          parkId: swap.parkId,
+          land: `${PARKS.find((p) => p.id === swap.parkId)?.shortName} • ${swap.land}`,
           attractionId: swap.id,
           durationMin: swap.durationMin,
           waitMin: useLL && swap.llTier !== 'standby' ? swap.llWaitMin : swap.standbyWaitMin,
@@ -200,7 +308,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           swappedFrom: `Ride down swap (was ${item.title})`,
         };
       });
-      return recalculateTimeline(updated, baseStartMin, delayMin);
+      return recalculateTimeline(updated, arrivalTimeMin, delayMin, parkCloseMin);
     });
   };
 
@@ -217,7 +325,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const copy = [...prev];
       const [moved] = copy.splice(index, 1);
       copy.splice(target, 0, moved);
-      return recalculateTimeline(copy, baseStartMin, delayMin);
+      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin);
     });
   };
 
@@ -225,8 +333,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     setItems((prev) =>
       recalculateTimeline(
         prev.filter((i) => i.uid !== uid),
-        baseStartMin,
-        delayMin
+        arrivalTimeMin,
+        delayMin,
+        parkCloseMin
       )
     );
   };
@@ -234,7 +343,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const handleAddCustom = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customTitle.trim()) return;
-    const newStop: Omit<ItineraryItem, 'computedStartMin'> = {
+    const newStop: Omit<ItineraryItem, 'computedStartMin' | 'overClosing'> = {
       uid: `custom-${Date.now()}`,
       kind: 'break',
       title: customTitle.trim(),
@@ -250,25 +359,64 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const insertAt = Math.min(prev.length, 3);
       const copy = [...prev];
       copy.splice(insertAt, 0, { ...newStop, computedStartMin: 0 });
-      return recalculateTimeline(copy, baseStartMin, delayMin);
+      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin);
     });
     setCustomTitle('');
     setShowAddForm(false);
   };
 
+  const saveDayToCalendar = (dayIdx: number) => {
+    const plan: SavedDayPlan = {
+      dayIndex: dayIdx,
+      dateLabel: getDayDateLabel(checkInDate, dayIdx),
+      resort,
+      primaryParkId: parkId,
+      parkHop,
+      hopParkIds,
+      arrivalTimeMin,
+      useLL,
+      minChildHeight,
+      selectedRides,
+      items,
+    };
+    const next = { ...savedCalendar, [dayIdx]: plan };
+    setSavedCalendar(next);
+    try {
+      localStorage.setItem('parkcraft_saved_calendar', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    setJustSavedDay(dayIdx);
+    setTimeout(() => setJustSavedDay(null), 2000);
+  };
+
+  const loadDayFromCalendar = (dayIdx: number) => {
+    setActiveDayIndex(dayIdx);
+    const saved = savedCalendar[dayIdx];
+    if (!saved) return;
+    setResort(saved.resort);
+    setParkId(saved.primaryParkId);
+    setParkHop(saved.parkHop);
+    setHopParkIds(saved.hopParkIds);
+    setArrivalTimeMin(saved.arrivalTimeMin);
+    setUseLL(saved.useLL);
+    setMinChildHeight(saved.minChildHeight);
+    setSelectedRides(saved.selectedRides);
+    setItems(saved.items);
+    setDelayMin(0);
+    setRainMode(false);
+  };
+
   const nextUpIndex = items.findIndex((i) => !i.done);
-  const visibleLimit = isPro ? items.length : 4;
-  const visibleItems = items.slice(0, visibleLimit);
-  const hiddenCount = Math.max(0, items.length - visibleLimit);
 
   return (
     <div>
       <div className="section-intro">
         <div>
-          <h1>Dynamic Park-Day Game Plan</h1>
+          <h1>Dynamic Park-Day Planner</h1>
           <p>
-            Plans change on the fly. Mark rides done, shift your whole day if you&apos;re running
-            late, or swap downed &amp; outdoor rides with one tap.
+            Build your full-day schedule around your arrival time, Park Hop plans, and must-do
+            rides—with live Lightning Lane recommendations and instant day-of swaps.
           </p>
         </div>
 
@@ -284,8 +432,95 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         </div>
       </div>
 
+      {/* Requirement #5: Saved Trip Calendar Strip */}
+      <div className="card no-print" style={{ marginBottom: 18, padding: '14px 18px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Calendar size={16} color="var(--brand-navy)" />
+            <strong style={{ fontSize: '0.94rem' }}>Saved Trip Calendar</strong>
+            <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+              Save each park day so your whole trip stays ready without re-entering details
+            </span>
+          </div>
+          <button
+            type="button"
+            className="cta-secondary"
+            onClick={() => saveDayToCalendar(activeDayIndex)}
+          >
+            <BookmarkCheck size={15} />
+            {justSavedDay === activeDayIndex
+              ? `Saved Day ${activeDayIndex + 1}!`
+              : `Save Current Plan to Day ${activeDayIndex + 1}`}
+          </button>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))`,
+            gap: 8,
+          }}
+        >
+          {Array.from({ length: Math.max(1, parkDays) }, (_, idx) => {
+            const saved = savedCalendar[idx];
+            const isActive = activeDayIndex === idx;
+            const savedParkName = saved
+              ? [saved.primaryParkId, ...(saved.parkHop ? saved.hopParkIds : [])]
+                  .map((id) => PARKS.find((p) => p.id === id)?.shortName)
+                  .filter(Boolean)
+                  .join(' → ')
+              : 'Not saved yet';
+
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => loadDayFromCalendar(idx)}
+                style={{
+                  textAlign: 'left',
+                  padding: '9px 11px',
+                  borderRadius: 10,
+                  border: isActive
+                    ? '1.5px solid var(--brand-blue)'
+                    : '1px solid var(--border-light)',
+                  background: isActive ? 'var(--brand-blue-soft)' : 'var(--bg-page)',
+                  color: 'var(--ink-primary)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', fontWeight: 700 }}>
+                  <span>Day {idx + 1} • {getDayDateLabel(checkInDate, idx)}</span>
+                  {saved && <span style={{ color: 'var(--success)' }}>Saved</span>}
+                </div>
+                <div
+                  style={{
+                    fontSize: '0.78rem',
+                    color: saved ? 'var(--ink-primary)' : 'var(--ink-muted)',
+                    fontWeight: saved ? 600 : 400,
+                    marginTop: 2,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {savedParkName}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="itinerary-grid">
-        {/* Left Sidebar: Config */}
+        {/* Left Sidebar: Setup */}
         <aside className="card itinerary-sidebar">
           <div className="card-header">
             <h2 className="card-title">Park Setup</h2>
@@ -320,9 +555,32 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             </div>
           </div>
 
+          {/* Requirement #3: When do you plan to get to the park? */}
+          <div className="form-section">
+            <label className="field-label" htmlFor="arrival-time-select">
+              When do you plan to get to the park?
+            </label>
+            <select
+              id="arrival-time-select"
+              className="select-input"
+              value={arrivalTimeMin}
+              onChange={(e) => {
+                const nextArr = Number(e.target.value);
+                setArrivalTimeMin(nextArr);
+                rebuildPlan({ arrivalTimeMin: nextArr });
+              }}
+            >
+              {ARRIVAL_OPTIONS.map((opt) => (
+                <option key={opt.min} value={opt.min}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="form-section">
             <label className="field-label" htmlFor="park-select">
-              Select Park
+              Starting Park
             </label>
             <select
               id="park-select"
@@ -330,12 +588,82 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               value={parkId}
               onChange={(e) => handleParkChange(e.target.value as ParkId)}
             >
-              {PARKS.filter((p) => p.resort === resort).map((p) => (
+              {resortParks.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* Requirement #4: Park Hop Option */}
+          <div className="form-section">
+            <label className="field-label">Park Hop</label>
+            <div className="segmented-group" style={{ marginBottom: parkHop ? 8 : 0 }}>
+              <button
+                type="button"
+                className={`seg-btn ${!parkHop ? 'active' : ''}`}
+                onClick={() => {
+                  setParkHop(false);
+                  rebuildPlan({ parkHop: false });
+                }}
+              >
+                1 Park / Day
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${parkHop ? 'active' : ''}`}
+                onClick={() => {
+                  setParkHop(true);
+                  rebuildPlan({ parkHop: true });
+                }}
+              >
+                Park Hop (Multi)
+              </button>
+            </div>
+
+            {parkHop && (
+              <div
+                style={{
+                  border: '1px solid var(--border-light)',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                  background: 'var(--bg-page)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
+                  Hop to additional park(s):
+                </span>
+                {resortParks
+                  .filter((p) => p.id !== parkId)
+                  .map((p) => {
+                    const checked = hopParkIds.includes(p.id);
+                    return (
+                      <label
+                        key={p.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          fontSize: '0.84rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleHopPark(p.id)}
+                        />
+                        {p.name}
+                      </label>
+                    );
+                  })}
+              </div>
+            )}
           </div>
 
           <div className="form-section">
@@ -349,7 +677,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               onChange={(e) => {
                 const h = Number(e.target.value);
                 setMinChildHeight(h);
-                rebuildPlan(parkId, pace, useLL, h, selectedRides);
+                rebuildPlan({ minChildHeight: h });
               }}
             >
               <option value={0}>No height limit (All rides)</option>
@@ -360,83 +688,121 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           </div>
 
           <div className="form-section">
-            <label className="field-label">Arrival Pace</label>
+            <label className="field-label">Line Strategy</label>
             <div className="segmented-group">
-              {(
-                [
-                  { id: 'rope_drop', label: 'Rope Drop' },
-                  { id: 'standard', label: 'Standard' },
-                  { id: 'relaxed', label: 'Relaxed' },
-                ] as { id: PaceStyle; label: string }[]
-              ).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`seg-btn ${pace === p.id ? 'active' : ''}`}
-                  onClick={() => {
-                    setPace(p.id);
-                    rebuildPlan(parkId, p.id, useLL, minChildHeight, selectedRides);
-                  }}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="form-section">
-            <label className="field-label">Lightning Lane Strategy</label>
-            <div className="segmented-group">
-              <button
-                type="button"
-                className={`seg-btn ${useLL ? 'active' : ''}`}
-                onClick={() => {
-                  setUseLL(true);
-                  rebuildPlan(parkId, pace, true, minChildHeight, selectedRides);
-                }}
-              >
-                Using Lightning Lane
-              </button>
               <button
                 type="button"
                 className={`seg-btn ${!useLL ? 'active' : ''}`}
                 onClick={() => {
                   setUseLL(false);
-                  rebuildPlan(parkId, pace, false, minChildHeight, selectedRides);
+                  rebuildPlan({ useLL: false });
                 }}
               >
                 Standby Only
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${useLL ? 'active' : ''}`}
+                onClick={() => {
+                  setUseLL(true);
+                  rebuildPlan({ useLL: true });
+                }}
+              >
+                Lightning Lane
               </button>
             </div>
           </div>
 
           <div className="form-section">
             <label className="field-label">Must-Do Attractions ({selectedRides.length})</label>
-            <div className="chip-pool">
-              {parkAttractions.map((ride) => {
-                const isSelected = selectedRides.includes(ride.id);
-                const tooTall = minChildHeight > 0 && ride.minHeightInches > minChildHeight;
-                return (
-                  <button
-                    key={ride.id}
-                    type="button"
-                    disabled={tooTall}
-                    className={`ride-chip ${isSelected ? 'selected' : ''} ${
-                      tooTall ? 'too-tall' : ''
-                    }`}
-                    onClick={() => toggleRideChip(ride.id)}
-                  >
-                    {ride.name}
-                    {ride.minHeightInches > 0 ? ` (${ride.minHeightInches}")` : ''}
-                  </button>
-                );
-              })}
-            </div>
+            {activeParks.map((pId) => {
+              const pInfo = PARKS.find((p) => p.id === pId)!;
+              const rides = ATTRACTIONS.filter((a) => a.parkId === pId);
+              return (
+                <div key={pId} style={{ marginBottom: 10 }}>
+                  {activeParks.length > 1 && (
+                    <div
+                      style={{
+                        fontSize: '0.74rem',
+                        fontWeight: 700,
+                        color: 'var(--brand-navy)',
+                        marginBottom: 5,
+                      }}
+                    >
+                      {pInfo.shortName}
+                    </div>
+                  )}
+                  <div className="chip-pool">
+                    {rides.map((ride) => {
+                      const isSelected = selectedRides.includes(ride.id);
+                      const tooTall = minChildHeight > 0 && ride.minHeightInches > minChildHeight;
+                      return (
+                        <button
+                          key={ride.id}
+                          type="button"
+                          disabled={tooTall}
+                          className={`ride-chip ${isSelected ? 'selected' : ''} ${
+                            tooTall ? 'too-tall' : ''
+                          }`}
+                          onClick={() => toggleRideChip(ride.id)}
+                        >
+                          {ride.name}
+                          {ride.minHeightInches > 0 ? ` (${ride.minHeightInches}")` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </aside>
 
-        {/* Right Main Area: Dynamic Live Controls + Timeline */}
+        {/* Right Main Area: Capacity/LL Banner + Live Controls + Full-Day Timeline */}
         <div>
+          {/* Requirement #1: Dynamic Lightning Lane ROI Banner based on selected must-do attractions */}
+          <div
+            className={`verdict-box ${capacity.llRecommended ? 'selective' : 'worth-it'}`}
+            style={{ marginBottom: 14 }}
+          >
+            <div className="verdict-header">
+              <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.92rem' }}>
+                <Zap size={16} />
+                Day Capacity &amp; Lightning Lane Check
+              </strong>
+              <span className="verdict-badge">
+                {capacity.llRecommended ? 'Lightning Lane Worth It' : 'Fits on Standby'}
+              </span>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--ink-primary)', flex: '1 1 300px' }}>
+                {capacity.llBannerText}
+              </p>
+              {capacity.llRecommended && !useLL && (
+                <button
+                  type="button"
+                  className="cta-secondary"
+                  style={{ background: '#fff', borderColor: 'var(--warning)' }}
+                  onClick={() => {
+                    setUseLL(true);
+                    rebuildPlan({ useLL: true });
+                  }}
+                >
+                  <Zap size={14} />
+                  Switch to Lightning Lane
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="live-toolbar">
             <div className="toolbar-group">
               <span
@@ -523,15 +889,19 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 <option value={60}>60 min</option>
                 <option value={90}>90 min</option>
               </select>
-              <button type="submit" className="cta-primary" style={{ width: 'auto', padding: '10px 16px' }}>
+              <button
+                type="submit"
+                className="cta-primary"
+                style={{ width: 'auto', padding: '10px 16px' }}
+              >
                 Insert
               </button>
             </form>
           )}
 
-          {/* Timeline */}
+          {/* Requirement #6: Full-day timeline (no 4-item cutoff) */}
           <div className="timeline-list">
-            {visibleItems.map((item, idx) => {
+            {items.map((item, idx) => {
               const isNext = idx === nextUpIndex;
               return (
                 <div
@@ -542,9 +912,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 >
                   <div className="time-col">
                     <span className="time-main">{formatMinutes(item.computedStartMin)}</span>
-                    <span className="time-dur">
-                      ~{item.waitMin + item.durationMin}m total
-                    </span>
+                    <span className="time-dur">~{item.waitMin + item.durationMin}m total</span>
                   </div>
 
                   <div>
@@ -558,7 +926,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                               : item.strategyTag === 'Lightning Lane' ||
                                   item.strategyTag === 'Single Pass'
                                 ? 'tag-ll'
-                                : 'tag-break'
+                                : item.strategyTag === 'Park Hop'
+                                  ? 'tag-swapped'
+                                  : 'tag-break'
                           }`}
                         >
                           {item.strategyTag}
@@ -567,13 +937,27 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       {item.indoor && item.kind === 'attraction' && (
                         <span className="tag tag-indoor">Indoor</span>
                       )}
+                      {item.overClosing && (
+                        <span
+                          className="tag"
+                          style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}
+                        >
+                          Past Park Close
+                        </span>
+                      )}
                       {item.swappedFrom && (
                         <span className="tag tag-swapped">{item.swappedFrom}</span>
                       )}
                     </div>
                     <div className="stop-meta">
-                      <strong>{item.land}</strong> • Est. wait{' '}
-                      <span className="mono">{item.waitMin}m</span> — {item.note}
+                      <strong>{item.land}</strong>
+                      {item.kind === 'attraction' && (
+                        <>
+                          {' '}
+                          • Est. wait <span className="mono">{item.waitMin}m</span>
+                        </>
+                      )}{' '}
+                      — {item.note}
                     </div>
                   </div>
 
@@ -631,54 +1015,6 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               );
             })}
           </div>
-
-          {/* $19 One-Time Paywall Gate */}
-          {!isPro && hiddenCount > 0 && (
-            <div className="paywall-gate">
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
-                  color: 'var(--brand-blue)',
-                  background: 'var(--brand-blue-soft)',
-                  padding: '4px 12px',
-                  borderRadius: 999,
-                }}
-              >
-                <Lock size={13} />
-                {hiddenCount} more stops in your {park.shortName} plan
-              </div>
-              <h3 style={{ marginTop: 12, fontSize: '1.35rem' }}>
-                Unlock Full-Day Dynamic Plans for All 6 Parks
-              </h3>
-              <div className="paywall-price">$19</div>
-              <p
-                style={{
-                  margin: '0 auto 18px',
-                  maxWidth: 460,
-                  fontSize: '0.9rem',
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                One-time payment—not per trip. Use it for every Walt Disney World &amp; Disneyland
-                trip, with unlimited live swaps, rain mode, and printable PDF cheat sheets.
-              </p>
-              <button
-                type="button"
-                className="cta-primary"
-                style={{ maxWidth: 320, margin: '0 auto' }}
-                onClick={onRequestUnlock}
-              >
-                <Sparkles size={16} />
-                Unlock Lifetime Access — $19
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </div>

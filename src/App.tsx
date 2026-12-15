@@ -3,7 +3,7 @@ import { Calculator, CalendarRange, Castle, Check, Lock } from 'lucide-react';
 import { TripCalculator } from './components/TripCalculator';
 import { DynamicItinerary } from './components/DynamicItinerary';
 import { UnlockModal } from './components/UnlockModal';
-import { calculateTrip, type CalcInputs } from './utils/calculator';
+import { type CalcInputs } from './utils/calculator';
 
 type ActiveTab = 'itinerary' | 'calculator';
 
@@ -41,8 +41,6 @@ export function App() {
     snacksPerDay: 1,
     pace: 'rope_drop',
   });
-
-  const calcResults = calculateTrip(calcInputs);
 
   const handleDemoUnlock = () => {
     setIsPro(true);
@@ -114,7 +112,8 @@ export function App() {
             key={`${calcInputs.resort}-${calcInputs.pace}`}
             initialResort={calcInputs.resort}
             initialPace={calcInputs.pace}
-            initialUseLL={calcResults.llVerdict !== 'Skip & Rope Drop'}
+            checkInDate={calcInputs.checkInDate}
+            parkDays={calcInputs.parkDays}
             isPro={isPro}
             onRequestUnlock={() => setShowUnlockModal(true)}
           />

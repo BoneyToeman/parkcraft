@@ -36,7 +36,7 @@ export function App() {
     checkOutDate: '2027-03-25',
     parkDays: 4,
     hotelId: 'wdw-caribbean',
-    selectedRestaurantIds: ['wdw-chefmickey', 'wdw-ohana'],
+    selectedRestaurantIds: [],
     quickServicePerDay: 1,
     snacksPerDay: 1,
     pace: 'rope_drop',

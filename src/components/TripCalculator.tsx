@@ -10,7 +10,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { calculateTrip, type CalcInputs, type PaceStyle } from '../utils/calculator';
-import { HOTELS, RESTAURANTS } from '../data/hotelsAndDining';
+import { HOTELS, RESTAURANTS, type RestaurantOption } from '../data/hotelsAndDining';
 import type { ResortId } from '../data/parks';
 
 interface TripCalculatorProps {
@@ -26,7 +26,12 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
 }) => {
   const results = calculateTrip(inputs);
   const resortHotels = HOTELS.filter((h) => h.resort === inputs.resort);
-  const resortRestaurants = RESTAURANTS.filter((r) => r.resort === inputs.resort);
+  const quickServiceOptions = RESTAURANTS.filter(
+    (r) => r.resort === inputs.resort && r.category === 'quick'
+  );
+  const tableServiceOptions = RESTAURANTS.filter(
+    (r) => r.resort === inputs.resort && r.category === 'table'
+  );
 
   const update = <K extends keyof CalcInputs>(key: K, value: CalcInputs[K]) => {
     onChange({ ...inputs, [key]: value });
@@ -34,15 +39,11 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
 
   const handleResortChange = (nextResort: ResortId) => {
     const firstHotel = HOTELS.find((h) => h.resort === nextResort)!;
-    const defaultRestos =
-      nextResort === 'wdw'
-        ? ['wdw-chefmickey', 'wdw-ohana']
-        : ['dlr-blue-bayou', 'dlr-plaza-inn'];
     onChange({
       ...inputs,
       resort: nextResort,
       hotelId: firstHotel.id,
-      selectedRestaurantIds: defaultRestos,
+      selectedRestaurantIds: [],
     });
   };
 
@@ -53,6 +54,79 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
       : [...inputs.selectedRestaurantIds, id];
     update('selectedRestaurantIds', next);
   };
+
+  const renderRestaurantList = (list: RestaurantOption[], isQuick: boolean) => (
+    <div
+      style={{
+        maxHeight: 195,
+        overflowY: 'auto',
+        border: '1px solid var(--border-light)',
+        borderRadius: 'var(--radius-sm)',
+        padding: 8,
+        background: 'var(--bg-page)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+      }}
+    >
+      {list.map((r) => {
+        const checked = inputs.selectedRestaurantIds.includes(r.id);
+        return (
+          <label
+            key={r.id}
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: '8px 10px',
+              borderRadius: 8,
+              background: checked ? 'var(--bg-surface)' : 'transparent',
+              border: checked ? '1px solid #93c5fd' : '1px solid transparent',
+              cursor: 'pointer',
+              fontSize: '0.83rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => toggleRestaurant(r.id)}
+                style={{ marginTop: 3 }}
+              />
+              <div>
+                <div style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>{r.name}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                  {r.location} • ${r.adultPrice} adult / ${r.kidPrice} kid
+                </div>
+              </div>
+            </div>
+
+            {inputs.resort === 'wdw' && (
+              <span
+                className={`tag ${
+                  !r.ddpIncluded
+                    ? 'tag-rope'
+                    : r.ddpCredits === 2
+                      ? 'tag-ll'
+                      : 'tag-swapped'
+                }`}
+                style={{ flexShrink: 0 }}
+              >
+                {!r.ddpIncluded
+                  ? 'Not on DDP'
+                  : isQuick
+                    ? 'DDP: 1 QS Credit'
+                    : r.ddpCredits === 2
+                      ? 'DDP: 2 Credits'
+                      : 'DDP: 1 Credit'}
+              </span>
+            )}
+          </label>
+        );
+      })}
+    </div>
+  );
 
   const llIncludedCost = results.llVerdict === 'Skip & Rope Drop' ? 0 : results.llMultiCost;
   const total = Math.max(1, results.totalCost);
@@ -65,21 +139,21 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
     <div>
       <div className="section-intro">
         <div>
-          <h1>Exact-Date Trip &amp; Dining Plan Calculator</h1>
+          <h1>Trip &amp; Dining Plan Calculator</h1>
           <p>
-            Pick your exact travel dates, specific Disney hotel, and actual restaurants to see
-            date-accurate pricing, Lightning Lane ROI, and whether the Dining Plan saves you money.
+            Choose your travel dates, Disney hotel, and dining must-haves to see date-accurate
+            pricing, Lightning Lane ROI, and how the Dining Plan compares to paying out of pocket.
           </p>
         </div>
       </div>
 
       <div className="calc-grid">
-        {/* Left: Exact Inputs */}
+        {/* Left: Trip Inputs */}
         <div className="card">
           <div className="card-header">
             <h2 className="card-title">
               <DollarSign size={18} />
-              Your Exact Trip Setup
+              Your Trip Setup
             </h2>
           </div>
 
@@ -104,15 +178,22 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </div>
           </div>
 
-          {/* Exact Dates */}
+          {/* Travel Dates */}
           <div className="form-section">
             <label className="field-label">
               <CalendarDays size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-              Exact Travel Dates ({results.dateSummaryLabel})
+              Travel Dates ({results.dateSummaryLabel})
             </label>
             <div className="input-row-2">
               <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', display: 'block', marginBottom: 4 }}>
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    color: 'var(--ink-muted)',
+                    display: 'block',
+                    marginBottom: 4,
+                  }}
+                >
                   Check-In
                 </span>
                 <input
@@ -133,7 +214,14 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                 />
               </div>
               <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', display: 'block', marginBottom: 4 }}>
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    color: 'var(--ink-muted)',
+                    display: 'block',
+                    marginBottom: 4,
+                  }}
+                >
                   Check-Out
                 </span>
                 <input
@@ -222,14 +310,14 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </div>
           </div>
 
-          {/* Exact Hotel */}
+          {/* Hotel */}
           <div className="form-section">
-            <label className="field-label" htmlFor="exact-hotel-select">
+            <label className="field-label" htmlFor="hotel-select">
               <Building2 size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-              Exact Hotel
+              Hotel
             </label>
             <select
-              id="exact-hotel-select"
+              id="hotel-select"
               className="select-input"
               value={results.selectedHotel.id}
               onChange={(e) => update('hotelId', e.target.value)}
@@ -256,82 +344,21 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </div>
           </div>
 
-          {/* Exact Restaurant Plan */}
+          {/* Box 1: Quick service must-haves */}
           <div className="form-section">
             <label className="field-label">
-              Exact Table-Service &amp; Character Restaurants ({inputs.selectedRestaurantIds.length}{' '}
+              Quick service must-haves ({results.selectedQuickService.length} selected)
+            </label>
+            {renderRestaurantList(quickServiceOptions, true)}
+          </div>
+
+          {/* Box 2: Table Service and Character Dining must-haves */}
+          <div className="form-section">
+            <label className="field-label">
+              Table Service and Character Dining must-haves ({results.selectedTableService.length}{' '}
               selected)
             </label>
-            <div
-              style={{
-                maxHeight: 245,
-                overflowY: 'auto',
-                border: '1px solid var(--border-light)',
-                borderRadius: 'var(--radius-sm)',
-                padding: 8,
-                background: 'var(--bg-page)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              {resortRestaurants.map((r) => {
-                const checked = inputs.selectedRestaurantIds.includes(r.id);
-                return (
-                  <label
-                    key={r.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      background: checked ? 'var(--bg-surface)' : 'transparent',
-                      border: checked
-                        ? '1px solid #93c5fd'
-                        : '1px solid transparent',
-                      cursor: 'pointer',
-                      fontSize: '0.83rem',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleRestaurant(r.id)}
-                        style={{ marginTop: 3 }}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>{r.name}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                          {r.location} • ${r.adultPrice} adult / ${r.kidPrice} kid
-                        </div>
-                      </div>
-                    </div>
-
-                    {inputs.resort === 'wdw' && (
-                      <span
-                        className={`tag ${
-                          !r.ddpIncluded
-                            ? 'tag-rope'
-                            : r.ddpCredits === 2
-                              ? 'tag-ll'
-                              : 'tag-swapped'
-                        }`}
-                        style={{ flexShrink: 0 }}
-                      >
-                        {!r.ddpIncluded
-                          ? 'Not on DDP'
-                          : r.ddpCredits === 2
-                            ? 'DDP: 2 Credits'
-                            : 'DDP: 1 Credit'}
-                      </span>
-                    )}
-                  </label>
-                );
-              })}
-            </div>
+            {renderRestaurantList(tableServiceOptions, false)}
 
             <div className="input-row-2" style={{ marginTop: 10 }}>
               <div className="stepper-box">
@@ -440,7 +467,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               <div className="legend-item">
                 <span>
                   <span className="legend-dot" style={{ background: '#34d399' }} />
-                  Exact Food Plan
+                  Food Plan (Cash)
                 </span>
                 <span className="mono">${results.foodCost.toLocaleString()}</span>
               </div>
@@ -454,7 +481,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </div>
           </div>
 
-          {/* Exact Dining Plan Verdict */}
+          {/* Side-by-Side Dining Plan vs. Pay-Out-of-Pocket Comparison */}
           <div
             className={`verdict-box ${
               results.diningPlanVerdict === 'Worth It'
@@ -467,10 +494,62 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             <div className="verdict-header">
               <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Utensils size={16} />
-                {inputs.resort === 'wdw' ? 'Disney Dining Plan vs. Your Restaurants' : 'Exact Food Breakdown'}
+                {inputs.resort === 'wdw'
+                  ? 'Dining Plan vs. Pay Out of Pocket'
+                  : 'Dining & Food Breakdown'}
               </strong>
               <span className="verdict-badge">{results.diningPlanVerdict}</span>
             </div>
+
+            {/* Side-by-side totals */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: inputs.resort === 'wdw' ? '1fr 1fr' : '1fr',
+                gap: 10,
+                margin: '10px 0',
+              }}
+            >
+              <div
+                style={{
+                  background: 'rgba(255,255,255,0.85)',
+                  border: '1px solid var(--border-light)',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                }}
+              >
+                <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>
+                  Pay Out of Pocket Total
+                </div>
+                <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+                  ${results.foodCost.toLocaleString()}
+                </div>
+              </div>
+
+              {inputs.resort === 'wdw' && (
+                <div
+                  style={{
+                    background: 'rgba(255,255,255,0.85)',
+                    border: '1px solid var(--border-light)',
+                    borderRadius: 8,
+                    padding: '10px 12px',
+                  }}
+                >
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>
+                    Disney Dining Plan Total
+                  </div>
+                  <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+                    ${results.diningPlanTotalWithNonDdp.toLocaleString()}
+                  </div>
+                  {results.nonDdpRestaurants.length > 0 && (
+                    <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                      Incl. non-DDP cash meals
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <p style={{ margin: '0 0 8px', fontSize: '0.86rem', color: 'var(--ink-primary)' }}>
               {results.diningPlanNote}
             </p>
@@ -481,7 +560,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </div>
           </div>
 
-          {/* Lightning Lane Verdict */}
+          {/* Lightning Lane Verdict with Cost / Person */}
           <div
             className={`verdict-box ${
               results.llVerdict === 'Worth It'
@@ -501,10 +580,17 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             <p style={{ margin: '0 0 8px', fontSize: '0.86rem', color: 'var(--ink-primary)' }}>
               {results.llReason}
             </p>
-            <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-              Multi Pass est:{' '}
-              <span className="mono">${results.llMultiCost.toLocaleString()}</span> total • Saves ~
-              <span className="mono">{results.hoursSavedPerDay}</span> hrs/day
+            <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
+              <span>
+                Cost/person: <strong className="mono">${results.llMultiRatePerPersonDay}/day</strong> (
+                <span className="mono">${results.llMultiPerPersonTotal}</span> total/person)
+              </span>
+              <span>
+                Group total: <span className="mono">${results.llMultiCost.toLocaleString()}</span>
+              </span>
+              <span>
+                Saves ~<span className="mono">{results.hoursSavedPerDay}</span> hrs/day
+              </span>
             </div>
           </div>
 
@@ -534,7 +620,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             }}
           >
             <CheckCircle2 size={14} />
-            Exact date, hotel &amp; restaurant calculations • No sign-up required
+            Date, hotel &amp; restaurant calculations • No sign-up required
           </div>
         </div>
       </div>

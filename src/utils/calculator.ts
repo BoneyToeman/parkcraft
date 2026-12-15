@@ -30,6 +30,8 @@ export interface CalcResults {
   quickServiceCashCost: number;
   snacksCashCost: number;
   foodCost: number;
+  llMultiRatePerPersonDay: number;
+  llMultiPerPersonTotal: number;
   llMultiCost: number;
   llSingleCost: number;
   extrasCost: number;
@@ -39,9 +41,11 @@ export interface CalcResults {
   llReason: string;
   hoursSavedPerDay: number;
   costPerHourSaved: number;
-  selectedRestaurants: RestaurantOption[];
+  selectedQuickService: RestaurantOption[];
+  selectedTableService: RestaurantOption[];
   nonDdpRestaurants: RestaurantOption[];
-  ddpCreditsNeeded: number;
+  ddpTableCreditsNeeded: number;
+  ddpQuickCreditsNeeded: number;
   ddpCreditsIncluded: number;
   diningPlanCost: number;
   diningPlanTotalWithNonDdp: number;
@@ -50,10 +54,9 @@ export interface CalcResults {
 }
 
 function getDateDemandTier(date: Date): DateDemandTier {
-  const m = date.getMonth() + 1; // 1-12
+  const m = date.getMonth() + 1;
   const d = date.getDate();
 
-  // Peak holiday windows: Dec 19-Jan 4, Spring Break Mar 14-Apr 12, July 1-7, Thanksgiving Nov 21-29
   if (
     (m === 12 && d >= 19) ||
     (m === 1 && d <= 4) ||
@@ -65,7 +68,6 @@ function getDateDemandTier(date: Date): DateDemandTier {
     return 'peak';
   }
 
-  // Value / off-peak windows: Jan 5-Feb 12, Aug 15-Sep 30, early Dec (1-10)
   if (
     (m === 1 && d >= 5) ||
     (m === 2 && d <= 12) ||
@@ -105,7 +107,6 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const rawNights = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
   const nights = Math.max(1, Math.min(14, rawNights || 1));
 
-  // Evaluate each night of the stay for exact date-based pricing
   let peakNights = 0;
   let regularNights = 0;
   let valueNights = 0;
@@ -121,7 +122,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     const cur = new Date(start);
     cur.setDate(start.getDate() + i);
     const tier = getDateDemandTier(cur);
-    const dow = cur.getDay(); // 0 Sun, 5 Fri, 6 Sat
+    const dow = cur.getDay();
     const isWeekend = dow === 5 || dow === 6;
 
     if (tier === 'peak') peakNights++;
@@ -153,7 +154,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const hotelCost = Math.round(hotelCostRaw);
   const avgHotelNightly = Math.round(hotelCost / nights);
 
-  // 1. Tickets based on exact date multipliers + multi-day taper
+  // Tickets
   const avgTicketDateMult = ticketMultiplierSum / nights;
   const baseTicketAdult = resort === 'wdw' ? 148 : 139;
   const multiDayDiscount = parkDays >= 5 ? 0.78 : parkDays >= 3 ? 0.88 : 1.0;
@@ -163,15 +164,17 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     parkDays * (adults * adultTicketPerDay + kids * kidTicketPerDay)
   );
 
-  // 2. Exact Restaurant Plan + Quick Service + Snacks
-  const selectedRestaurants = RESTAURANTS.filter(
+  // Selected Quick Service & Table Service must-haves
+  const selectedAll = RESTAURANTS.filter(
     (r) => r.resort === resort && selectedRestaurantIds.includes(r.id)
   );
-  const nonDdpRestaurants = selectedRestaurants.filter((r) => !r.ddpIncluded);
+  const selectedQuickService = selectedAll.filter((r) => r.category === 'quick');
+  const selectedTableService = selectedAll.filter((r) => r.category === 'table');
+  const nonDdpRestaurants = selectedAll.filter((r) => !r.ddpIncluded);
 
-  // Include ~18% tax & gratuity for table-service cash comparison
+  // Table Service out-of-pocket (~18% tax & gratuity)
   const tableServiceCashCost = Math.round(
-    selectedRestaurants.reduce(
+    selectedTableService.reduce(
       (sum, r) => sum + (adults * r.adultPrice + kids * r.kidPrice) * 1.18,
       0
     )
@@ -184,15 +187,24 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     )
   );
 
-  const foodDays = Math.max(parkDays, nights);
-  const quickServiceCashCost = Math.round(
-    foodDays * quickServicePerDay * (adults * 17.5 + kids * 11)
+  // Quick Service out-of-pocket (~7% tax): selected must-haves + remaining daily QS meals
+  const selectedQuickCash = Math.round(
+    selectedQuickService.reduce(
+      (sum, r) => sum + (adults * r.adultPrice + kids * r.kidPrice) * 1.07,
+      0
+    )
   );
+  const foodDays = Math.max(parkDays, nights);
+  const totalPlannedQsMeals = foodDays * quickServicePerDay;
+  const remainingQsMeals = Math.max(0, totalPlannedQsMeals - selectedQuickService.length);
+  const remainingQuickCash = Math.round(remainingQsMeals * (adults * 17.5 + kids * 11));
+  const quickServiceCashCost = selectedQuickCash + remainingQuickCash;
+
   const snacksCashCost = Math.round(foodDays * snacksPerDay * totalGuests * 7.5);
   const foodCost = tableServiceCashCost + quickServiceCashCost + snacksCashCost;
 
-  // 3. Lightning Lane Multi Pass + Single Pass (date-tier aware)
-  const llMultiRate =
+  // Lightning Lane Multi Pass + Single Pass
+  const llMultiRatePerPersonDay =
     resort === 'wdw'
       ? dominantTier === 'value'
         ? 22
@@ -205,14 +217,15 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
           ? 32
           : 36;
 
+  const llMultiPerPersonTotal = Math.round(parkDays * llMultiRatePerPersonDay);
+  const llMultiCost = Math.round(totalGuests * llMultiPerPersonTotal);
   const llSingleRate = dominantTier === 'peak' ? 22 : 17;
-  const llMultiCost = Math.round(totalGuests * parkDays * llMultiRate);
   const llSingleCost = Math.round(totalGuests * Math.ceil(parkDays / 2) * llSingleRate);
 
   const baseHoursSaved = dominantTier === 'peak' ? 3.5 : dominantTier === 'regular' ? 2.5 : 1.6;
   const paceFactor = pace === 'rope_drop' ? 0.95 : pace === 'standard' ? 1.1 : 1.15;
   const hoursSavedPerDay = Number((baseHoursSaved * paceFactor).toFixed(1));
-  const costPerHourSaved = Math.round(llMultiRate / hoursSavedPerDay);
+  const costPerHourSaved = Math.round(llMultiRatePerPersonDay / hoursSavedPerDay);
 
   let llVerdict: CalcResults['llVerdict'] = 'Worth It';
   let llReason = '';
@@ -228,12 +241,12 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     llReason = `Your dates fall in a lower-crowd window. Save $${llMultiCost.toLocaleString()} by arriving 30 min before opening.`;
   }
 
-  // 4. Exact Disney Dining Plan Comparison (WDW)
-  const ddpCreditsNeeded = selectedRestaurants.reduce((sum, r) => sum + r.ddpCredits, 0);
+  // Disney Dining Plan Comparison (WDW)
+  const ddpTableCreditsNeeded = selectedTableService.reduce((sum, r) => sum + r.ddpCredits, 0);
+  const ddpQuickCreditsNeeded = Math.max(selectedQuickService.length, totalPlannedQsMeals);
   const ddpCreditsIncluded = resort === 'wdw' ? nights : 0;
   const diningPlanCost =
     resort === 'wdw' ? Math.round(nights * (adults * 94.28 + kids * 29.69)) : 0;
-  // If they picked non-DDP restaurants (like Space 220), they still pay cash for those
   const diningPlanTotalWithNonDdp = diningPlanCost + nonDdpCashCost;
 
   let diningPlanVerdict: CalcResults['diningPlanVerdict'] = 'Pay Out of Pocket';
@@ -242,35 +255,31 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   if (resort === 'dlr') {
     diningPlanVerdict = 'Pay Out of Pocket';
     diningPlanNote =
-      'Disneyland does not offer a Dining Plan—your exact food estimate above reflects paying out of pocket for your chosen restaurants + mobile order meals.';
+      'Disneyland does not offer a Dining Plan—your food total reflects paying out of pocket for your chosen restaurants and mobile-order meals.';
   } else {
-    const diff = foodCost - diningPlanTotalWithNonDdp; // positive = DDP saves money
-    if (ddpCreditsNeeded > ddpCreditsIncluded) {
-      const extraCredits = ddpCreditsNeeded - ddpCreditsIncluded;
-      diningPlanNote = `Your selected restaurants require ${ddpCreditsNeeded} Table-Service credits, but a ${nights}-night stay only includes ${ddpCreditsIncluded} credits (${extraCredits} short). `;
+    const diff = foodCost - diningPlanTotalWithNonDdp;
+    if (ddpTableCreditsNeeded > ddpCreditsIncluded) {
+      const extraCredits = ddpTableCreditsNeeded - ddpCreditsIncluded;
+      diningPlanNote = `Your table-service picks use ${ddpTableCreditsNeeded} credits, which is ${extraCredits} more than the ${ddpCreditsIncluded} Table-Service credits included in a ${nights}-night stay. `;
     } else {
-      diningPlanNote = `Your selected restaurants use ${ddpCreditsNeeded} of your ${ddpCreditsIncluded} included Table-Service credits. `;
+      diningPlanNote = `Your table-service picks use ${ddpTableCreditsNeeded} of ${ddpCreditsIncluded} included Table-Service credits. `;
     }
 
     if (nonDdpRestaurants.length > 0) {
       diningPlanNote += `Note: ${nonDdpRestaurants.map((r) => r.name).join(', ')} ${
         nonDdpRestaurants.length === 1 ? 'is' : 'are'
-      } NOT on the Dining Plan (+$${nonDdpCashCost.toLocaleString()} out of pocket). `;
+      } NOT on the Dining Plan (+$${nonDdpCashCost.toLocaleString()} cash). `;
     }
 
     if (diff >= 60) {
       diningPlanVerdict = 'Worth It';
-      diningPlanNote += `With your exact restaurants, the Dining Plan saves ~$${diff.toLocaleString()} vs. paying cash.`;
+      diningPlanNote += `The Dining Plan saves ~$${diff.toLocaleString()} vs. paying out of pocket.`;
     } else if (diff >= -75) {
       diningPlanVerdict = 'Close Call';
-      diningPlanNote += `Dining Plan ($${diningPlanTotalWithNonDdp.toLocaleString()} incl. non-DDP meals) is within $${Math.abs(
-        diff
-      )} of paying out of pocket ($${foodCost.toLocaleString()}).`;
+      diningPlanNote += `The Dining Plan is within $${Math.abs(diff)} of paying out of pocket.`;
     } else {
       diningPlanVerdict = 'Pay Out of Pocket';
-      diningPlanNote += `Paying out of pocket ($${foodCost.toLocaleString()}) saves ~$${Math.abs(
-        diff
-      ).toLocaleString()} vs. the Dining Plan ($${diningPlanTotalWithNonDdp.toLocaleString()}).`;
+      diningPlanNote += `Paying out of pocket saves ~$${Math.abs(diff).toLocaleString()} vs. the Dining Plan.`;
     }
   }
 
@@ -291,6 +300,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     quickServiceCashCost,
     snacksCashCost,
     foodCost,
+    llMultiRatePerPersonDay,
+    llMultiPerPersonTotal,
     llMultiCost,
     llSingleCost,
     extrasCost,
@@ -300,9 +311,11 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     llReason,
     hoursSavedPerDay,
     costPerHourSaved,
-    selectedRestaurants,
+    selectedQuickService,
+    selectedTableService,
     nonDdpRestaurants,
-    ddpCreditsNeeded,
+    ddpTableCreditsNeeded,
+    ddpQuickCreditsNeeded,
     ddpCreditsIncluded,
     diningPlanCost,
     diningPlanTotalWithNonDdp,

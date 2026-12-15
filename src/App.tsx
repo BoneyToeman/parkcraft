@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Calculator, CalendarRange, Castle, Check, Lock } from 'lucide-react';
 import { TripCalculator } from './components/TripCalculator';
 import { DynamicItinerary } from './components/DynamicItinerary';
@@ -6,6 +6,20 @@ import { UnlockModal } from './components/UnlockModal';
 import { type CalcInputs } from './utils/calculator';
 
 type ActiveTab = 'itinerary' | 'calculator';
+
+const DEFAULT_INPUTS: CalcInputs = {
+  resort: 'wdw',
+  adults: 2,
+  kids: 2,
+  checkInDate: '2027-03-20',
+  checkOutDate: '2027-03-25',
+  parkDays: 4,
+  hotelId: 'wdw-caribbean',
+  selectedRestaurantIds: [],
+  quickServicePerDay: 1,
+  snacksPerDay: 1,
+  pace: 'rope_drop',
+};
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('itinerary');
@@ -28,19 +42,22 @@ export function App() {
   });
   const [showUnlockModal, setShowUnlockModal] = useState(false);
 
-  const [calcInputs, setCalcInputs] = useState<CalcInputs>({
-    resort: 'wdw',
-    adults: 2,
-    kids: 2,
-    checkInDate: '2027-03-20',
-    checkOutDate: '2027-03-25',
-    parkDays: 4,
-    hotelId: 'wdw-caribbean',
-    selectedRestaurantIds: [],
-    quickServicePerDay: 1,
-    snacksPerDay: 1,
-    pace: 'rope_drop',
+  const [calcInputs, setCalcInputs] = useState<CalcInputs>(() => {
+    try {
+      const saved = localStorage.getItem('parkcraft_trip_inputs');
+      return saved ? { ...DEFAULT_INPUTS, ...JSON.parse(saved) } : DEFAULT_INPUTS;
+    } catch {
+      return DEFAULT_INPUTS;
+    }
   });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('parkcraft_trip_inputs', JSON.stringify(calcInputs));
+    } catch {
+      // ignore storage errors
+    }
+  }, [calcInputs]);
 
   const handleDemoUnlock = () => {
     setIsPro(true);
@@ -109,11 +126,13 @@ export function App() {
       <main className="main-container">
         {activeTab === 'itinerary' ? (
           <DynamicItinerary
-            key={`${calcInputs.resort}-${calcInputs.pace}`}
             initialResort={calcInputs.resort}
             initialPace={calcInputs.pace}
             checkInDate={calcInputs.checkInDate}
-            parkDays={calcInputs.parkDays}
+            parkDays={Math.min(8, Math.max(1, calcInputs.parkDays))}
+            onParkDaysChange={(nextDays) =>
+              setCalcInputs((prev) => ({ ...prev, parkDays: Math.min(8, Math.max(1, nextDays)) }))
+            }
             isPro={isPro}
             onRequestUnlock={() => setShowUnlockModal(true)}
           />

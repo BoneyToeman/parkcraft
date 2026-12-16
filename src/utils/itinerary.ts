@@ -11,6 +11,8 @@ export interface ItineraryItem {
   parkId?: ParkId;
   land: string;
   attractionId?: string;
+  lat?: number;
+  lon?: number;
   durationMin: number;
   waitMin: number;
   indoor: boolean;
@@ -482,6 +484,8 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         parkId: pId,
         land: `${parkInfo.shortName} • ${ride.land}`,
         attractionId: ride.id,
+        lat: ride.lat,
+        lon: ride.lon,
         durationMin: ride.durationMin,
         waitMin,
         indoor: ride.indoor,

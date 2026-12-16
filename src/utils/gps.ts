@@ -32,6 +32,66 @@ export function haversineMiles(
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+export function getCompassDirection(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): { degrees: number; cardinal: string } {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const dLon = toRad(lon2 - lon1);
+  const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+  const degrees = (toDeg(Math.atan2(y, x)) + 360) % 360;
+  const dirs = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'];
+  const cardinal = dirs[Math.round(degrees / 45) % 8];
+  return { degrees: Math.round(degrees), cardinal };
+}
+
+export function getTargetNavigationInfo(
+  pos: GpsPosition | null,
+  targetLat: number,
+  targetLon: number
+): {
+  distanceLabel: string;
+  walkMin: number;
+  cardinal: string | null;
+  degrees: number | null;
+  arrived: boolean;
+} | null {
+  if (!pos) return null;
+  const miles = haversineMiles(pos.lat, pos.lon, targetLat, targetLon);
+  const feet = Math.round(miles * 5280);
+  const walkMin = Math.max(1, Math.round((miles / 3) * 60));
+  const { degrees, cardinal } = getCompassDirection(pos.lat, pos.lon, targetLat, targetLon);
+
+  const distanceLabel = feet < 1000 ? `${feet} ft` : `${miles.toFixed(2)} mi`;
+  return {
+    distanceLabel,
+    walkMin,
+    cardinal,
+    degrees,
+    arrived: feet <= 150,
+  };
+}
+
+export function getOsmEmbedUrl(lat: number, lon: number): string {
+  const delta = 0.0028;
+  const bbox = `${(lon - delta).toFixed(5)},${(lat - delta).toFixed(5)},${(lon + delta).toFixed(5)},${(lat + delta).toFixed(5)}`;
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lon}`;
+}
+
+export function getAppleMapsWalkingUrl(lat: number, lon: number): string {
+  return `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=w`;
+}
+
+export function getGoogleMapsWalkingUrl(lat: number, lon: number): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=walking`;
+}
+
 export function getNearestPark(pos: GpsPosition): {
   parkId: ParkId;
   parkName: string;

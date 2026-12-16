@@ -1090,12 +1090,54 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               PARKS.find((p) => p.id === parkId)!.typicalOpen
             );
             const canArriveEarlier = arrivalTimeMin > parkOpenMin;
-            const singlePassOptions = ATTRACTIONS.filter(
+            const singlePassCandidates = ATTRACTIONS.filter(
               (a) =>
                 activeParks.includes(a.parkId) &&
                 selectedRides.includes(a.id) &&
                 a.llTier === 'single'
             );
+            const soloFittingSinglePasses = singlePassCandidates.filter((spRide) => {
+              if (selectedSinglePassIds.includes(spRide.id)) return true;
+              const spSim = generateItinerary({
+                primaryParkId: parkId,
+                parkHop,
+                hopParkIds,
+                arrivalTimeMin,
+                pace: initialPace,
+                useLightningLane: useLL,
+                selectedSinglePassIds: [...selectedSinglePassIds, spRide.id],
+                minChildHeight,
+                selectedRideIds: selectedRides,
+                selectedRestaurantIds,
+                weatherForecast,
+              });
+              return spSim.removedAttractions.length === 0;
+            });
+            const reducingSinglePasses =
+              soloFittingSinglePasses.length > 0
+                ? soloFittingSinglePasses
+                : singlePassCandidates.filter((spRide) => {
+                    if (selectedSinglePassIds.includes(spRide.id)) return true;
+                    const spSim = generateItinerary({
+                      primaryParkId: parkId,
+                      parkHop,
+                      hopParkIds,
+                      arrivalTimeMin,
+                      pace: initialPace,
+                      useLightningLane: useLL,
+                      selectedSinglePassIds: [...selectedSinglePassIds, spRide.id],
+                      minChildHeight,
+                      selectedRideIds: selectedRides,
+                      selectedRestaurantIds,
+                      weatherForecast,
+                    });
+                    return spSim.removedAttractions.length < removedAttractions.length;
+                  });
+            const singlePassOptions =
+              soloFittingSinglePasses.length > 0
+                ? soloFittingSinglePasses
+                : reducingSinglePasses;
+            const singlePassFitsSolo = soloFittingSinglePasses.length > 0;
             const llSim = !useLL
               ? generateItinerary({
                   primaryParkId: parkId,
@@ -1160,9 +1202,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     {singlePassOptions.length > 0 && (
                       <div style={{ margin: '0 0 8px' }}>
                         <p style={{ margin: '0 0 6px', color: 'var(--brand-navy)', fontWeight: 600 }}>
-                          Single Pass Tip: Your plans can work with a Single Pass for{' '}
-                          <strong>{singlePassOptions.map((r) => r.name).join(' or ')}</strong> to
-                          cut out long standby waits.
+                          Single Pass Tip:{' '}
+                          {singlePassFitsSolo
+                            ? 'Your plans can work with a Single Pass for '
+                            : 'Adding Single Pass(es) for '}
+                          <strong>{singlePassOptions.map((r) => r.name).join(singlePassFitsSolo ? ' or ' : ' and ')}</strong>
+                          {singlePassFitsSolo
+                            ? ' to cut out long standby waits.'
+                            : ' will help fit more attractions into your schedule.'}
                         </p>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                           {singlePassOptions.map((spRide) => {

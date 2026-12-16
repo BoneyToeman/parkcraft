@@ -1,9 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Building2,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   DollarSign,
   Plus,
   Sparkles,
@@ -25,7 +27,33 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
   onChange,
   onLaunchBuilder,
 }) => {
-  const checkOutRef = useRef<HTMLInputElement>(null);
+  const todayIso = (() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  })();
+  const calendarRef = useRef<HTMLDivElement>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarStep, setCalendarStep] = useState<'checkin' | 'checkout'>('checkin');
+  const [viewMonth, setViewMonth] = useState<Date>(() => {
+    const base = inputs.checkInDate >= todayIso ? inputs.checkInDate : todayIso;
+    const [y, m] = base.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, 1);
+  });
+
+  useEffect(() => {
+    if (!calendarOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (calendarRef.current && !calendarRef.current.contains(e.target as Node)) {
+        setCalendarOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [calendarOpen]);
+
   const [showSplitStay, setShowSplitStay] = useState<boolean>(
     () => Boolean(inputs.hotelByNight && Object.keys(inputs.hotelByNight).length > 0)
   );
@@ -228,8 +256,8 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </div>
           </div>
 
-          {/* Travel Dates */}
-          <div className="form-section">
+          {/* Travel Dates (2-step Check-In -> Check-Out Calendar) */}
+          <div className="form-section" ref={calendarRef} style={{ position: 'relative' }}>
             <label className="field-label">
               <CalendarDays size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
               Travel Dates ({results.dateSummaryLabel})
@@ -246,44 +274,39 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                 >
                   Check-In
                 </span>
-                <input
-                  type="date"
+                <button
+                  type="button"
                   className="text-input"
-                  value={inputs.checkInDate}
-                  onChange={(e) => {
-                    const nextIn = e.target.value;
-                    if (!nextIn) return;
-                    let nextOut = inputs.checkOutDate;
-                    if (nextOut <= nextIn) {
-                      const d = new Date(nextIn + 'T12:00:00');
-                      d.setDate(d.getDate() + 4);
-                      nextOut = d.toISOString().slice(0, 10);
-                    }
-                    const diffDays = Math.round(
-                      (new Date(nextOut + 'T12:00:00').getTime() -
-                        new Date(nextIn + 'T12:00:00').getTime()) /
-                        (1000 * 60 * 60 * 24)
-                    );
-                    const syncedParkDays = Math.min(10, Math.max(1, diffDays || 1));
-                    onChange({
-                      ...inputs,
-                      checkInDate: nextIn,
-                      checkOutDate: nextOut,
-                      parkDays: syncedParkDays,
-                    });
-                    requestAnimationFrame(() => {
-                      const el = checkOutRef.current;
-                      if (el) {
-                        el.focus();
-                        try {
-                          (el as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
-                        } catch {
-                          // ignore browsers that block programmatic showPicker
-                        }
-                      }
-                    });
+                  style={{
+                    textAlign: 'left',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    cursor: 'pointer',
+                    borderColor:
+                      calendarOpen && calendarStep === 'checkin'
+                        ? 'var(--brand-blue)'
+                        : undefined,
+                    background:
+                      calendarOpen && calendarStep === 'checkin' ? '#eff6ff' : undefined,
                   }}
-                />
+                  onClick={() => {
+                    const base = inputs.checkInDate >= todayIso ? inputs.checkInDate : todayIso;
+                    const [y, m] = base.split('-').map(Number);
+                    setViewMonth(new Date(y, (m || 1) - 1, 1));
+                    setCalendarStep('checkin');
+                    setCalendarOpen(true);
+                  }}
+                >
+                  <span>
+                    {new Date(inputs.checkInDate + 'T12:00:00').toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </span>
+                  <CalendarDays size={14} color="var(--brand-blue)" />
+                </button>
               </div>
               <div>
                 <span
@@ -296,30 +319,250 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                 >
                   Check-Out
                 </span>
-                <input
-                  ref={checkOutRef}
-                  type="date"
+                <button
+                  type="button"
                   className="text-input"
-                  min={inputs.checkInDate}
-                  value={inputs.checkOutDate}
-                  onChange={(e) => {
-                    const nextOut = e.target.value;
-                    if (!nextOut) return;
-                    const diffDays = Math.round(
-                      (new Date(nextOut + 'T12:00:00').getTime() -
-                        new Date(inputs.checkInDate + 'T12:00:00').getTime()) /
-                        (1000 * 60 * 60 * 24)
-                    );
-                    const syncedParkDays = Math.min(10, Math.max(1, diffDays || 1));
-                    onChange({
-                      ...inputs,
-                      checkOutDate: nextOut,
-                      parkDays: syncedParkDays,
-                    });
+                  style={{
+                    textAlign: 'left',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    cursor: 'pointer',
+                    borderColor:
+                      calendarOpen && calendarStep === 'checkout'
+                        ? 'var(--brand-blue)'
+                        : undefined,
+                    background:
+                      calendarOpen && calendarStep === 'checkout' ? '#eff6ff' : undefined,
                   }}
-                />
+                  onClick={() => {
+                    const base =
+                      inputs.checkOutDate >= todayIso
+                        ? inputs.checkOutDate
+                        : inputs.checkInDate >= todayIso
+                          ? inputs.checkInDate
+                          : todayIso;
+                    const [y, m] = base.split('-').map(Number);
+                    setViewMonth(new Date(y, (m || 1) - 1, 1));
+                    setCalendarStep('checkout');
+                    setCalendarOpen(true);
+                  }}
+                >
+                  <span>
+                    {new Date(inputs.checkOutDate + 'T12:00:00').toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </span>
+                  <CalendarDays size={14} color="var(--brand-blue)" />
+                </button>
               </div>
             </div>
+
+            {calendarOpen && (() => {
+              const year = viewMonth.getFullYear();
+              const month = viewMonth.getMonth();
+              const firstDayOfWeek = new Date(year, month, 1).getDay();
+              const daysInMonth = new Date(year, month + 1, 0).getDate();
+              const monthLabel = viewMonth.toLocaleDateString('en-US', {
+                month: 'long',
+                year: 'numeric',
+              });
+              const [tY, tM] = todayIso.split('-').map(Number);
+              const isCurrentOrPastMonth = year < tY || (year === tY && month <= tM - 1);
+
+              const cells: Array<{ iso: string; day: number } | null> = [];
+              for (let i = 0; i < firstDayOfWeek; i++) cells.push(null);
+              for (let d = 1; d <= daysInMonth; d++) {
+                const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                cells.push({ iso, day: d });
+              }
+
+              const handlePickDate = (pickedIso: string) => {
+                if (pickedIso < todayIso) return;
+                if (calendarStep === 'checkin') {
+                  let nextOut = inputs.checkOutDate;
+                  if (nextOut <= pickedIso) {
+                    const d = new Date(pickedIso + 'T12:00:00');
+                    d.setDate(d.getDate() + 4);
+                    nextOut = d.toISOString().slice(0, 10);
+                  }
+                  const diffDays = Math.round(
+                    (new Date(nextOut + 'T12:00:00').getTime() -
+                      new Date(pickedIso + 'T12:00:00').getTime()) /
+                      (1000 * 60 * 60 * 24)
+                  );
+                  onChange({
+                    ...inputs,
+                    checkInDate: pickedIso,
+                    checkOutDate: nextOut,
+                    parkDays: Math.min(10, Math.max(1, diffDays || 1)),
+                  });
+                  setCalendarStep('checkout');
+                } else {
+                  if (pickedIso <= inputs.checkInDate) {
+                    // If user taps an earlier/same date while on Check-Out, treat it as new Check-In
+                    const d = new Date(pickedIso + 'T12:00:00');
+                    d.setDate(d.getDate() + 4);
+                    const nextOut = d.toISOString().slice(0, 10);
+                    onChange({
+                      ...inputs,
+                      checkInDate: pickedIso,
+                      checkOutDate: nextOut,
+                      parkDays: 4,
+                    });
+                    setCalendarStep('checkout');
+                    return;
+                  }
+                  const diffDays = Math.round(
+                    (new Date(pickedIso + 'T12:00:00').getTime() -
+                      new Date(inputs.checkInDate + 'T12:00:00').getTime()) /
+                      (1000 * 60 * 60 * 24)
+                  );
+                  onChange({
+                    ...inputs,
+                    checkOutDate: pickedIso,
+                    parkDays: Math.min(10, Math.max(1, diffDays || 1)),
+                  });
+                  setCalendarOpen(false);
+                }
+              };
+
+              return (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: 12,
+                    borderRadius: 12,
+                    background: '#fff',
+                    border: '1px solid var(--border-light)',
+                    boxShadow: '0 12px 28px rgba(15, 23, 42, 0.14)',
+                    zIndex: 30,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      disabled={isCurrentOrPastMonth}
+                      onClick={() => setViewMonth(new Date(year, month - 1, 1))}
+                      aria-label="Previous month"
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--brand-navy)' }}>
+                        {monthLabel}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--brand-blue)' }}>
+                        {calendarStep === 'checkin'
+                          ? 'Step 1: Select Check-In Date'
+                          : 'Step 2: Select Check-Out Date'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setViewMonth(new Date(year, month + 1, 1))}
+                      aria-label="Next month"
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(7, 1fr)',
+                      gap: 4,
+                      textAlign: 'center',
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      color: 'var(--ink-muted)',
+                      marginBottom: 4,
+                    }}
+                  >
+                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((wd) => (
+                      <span key={wd}>{wd}</span>
+                    ))}
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(7, 1fr)',
+                      gap: 4,
+                    }}
+                  >
+                    {cells.map((cell, cIdx) => {
+                      if (!cell) return <span key={`empty-${cIdx}`} />;
+                      const isPast = cell.iso < todayIso;
+                      const isCheckIn = cell.iso === inputs.checkInDate;
+                      const isCheckOut = cell.iso === inputs.checkOutDate;
+                      const isInRange =
+                        cell.iso > inputs.checkInDate && cell.iso < inputs.checkOutDate;
+
+                      return (
+                        <button
+                          key={cell.iso}
+                          type="button"
+                          disabled={isPast}
+                          onClick={() => handlePickDate(cell.iso)}
+                          style={{
+                            padding: '6px 0',
+                            borderRadius: 7,
+                            border:
+                              isCheckIn || isCheckOut
+                                ? '1px solid var(--brand-blue)'
+                                : '1px solid transparent',
+                            background:
+                              isCheckIn || isCheckOut
+                                ? 'var(--brand-blue)'
+                                : isInRange
+                                  ? '#dbeafe'
+                                  : 'transparent',
+                            color: isPast
+                              ? '#cbd5e1'
+                              : isCheckIn || isCheckOut
+                                ? '#fff'
+                                : 'var(--ink-primary)',
+                            fontWeight: isCheckIn || isCheckOut ? 700 : 500,
+                            fontSize: '0.8rem',
+                            cursor: isPast ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {cell.day}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: 8,
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setCalendarOpen(false)}
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Party & Park Days */}

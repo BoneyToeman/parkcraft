@@ -1028,55 +1028,144 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
         {/* Right Main Area */}
         <div>
-          {/* Dynamic Lightning Lane ROI Banner */}
-          <div
-            className={`verdict-box ${capacity.llRecommended ? 'selective' : 'worth-it'}`}
-            style={{ marginBottom: 12 }}
-          >
-            <div className="verdict-header">
-              <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.92rem' }}>
-                <Zap size={16} />
-                Day Capacity &amp; Lightning Lane Check
-              </strong>
-              <span className="verdict-badge">
-                {capacity.llRecommended ? 'Lightning Lane Worth It' : 'Fits on Standby'}
-              </span>
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: '0.85rem',
-                  color: 'var(--ink-primary)',
-                  flex: '1 1 300px',
-                }}
+          {/* Our Recommendations (replaces Day Capacity & LL Check when selections exceed available time) */}
+          {removedAttractions.length > 0 ? (() => {
+            const singlePassOptions = ATTRACTIONS.filter(
+              (a) =>
+                activeParks.includes(a.parkId) &&
+                selectedRides.includes(a.id) &&
+                a.llTier === 'single'
+            );
+            const llSim = !useLL
+              ? generateItinerary({
+                  primaryParkId: parkId,
+                  parkHop,
+                  hopParkIds,
+                  arrivalTimeMin,
+                  pace: initialPace,
+                  useLightningLane: true,
+                  minChildHeight,
+                  selectedRideIds: selectedRides,
+                  selectedRestaurantIds,
+                  weatherForecast,
+                })
+              : null;
+            const llFitsAll = llSim ? llSim.removedAttractions.length === 0 : false;
+            const llFitsMore = llSim
+              ? llSim.removedAttractions.length < removedAttractions.length
+              : false;
+
+            return (
+              <div
+                className="verdict-box selective"
+                style={{ marginBottom: 12, borderColor: '#f59e0b' }}
               >
-                {capacity.llBannerText}
-              </p>
-              {capacity.llRecommended && !useLL && (
-                <button
-                  type="button"
-                  className="cta-secondary"
-                  style={{ background: '#fff', borderColor: 'var(--warning)' }}
-                  onClick={() => {
-                    setUseLL(true);
-                    rebuildPlan({ useLL: true });
+                <div className="verdict-header">
+                  <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.92rem', color: 'var(--warning)' }}>
+                    <Zap size={16} />
+                    Our Recommendations — Not Enough Time for All Selections
+                  </strong>
+                  <span className="verdict-badge">{removedAttractions.length} Removed</span>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
                   }}
                 >
-                  <Zap size={14} />
-                  Switch to Lightning Lane
-                </button>
-              )}
+                  <div style={{ flex: '1 1 320px', fontSize: '0.85rem', color: 'var(--ink-primary)' }}>
+                    <p style={{ margin: '0 0 6px' }}>
+                      {!useLL
+                        ? 'We recommend switching to Lightning Lane for this day to get the most out of your magical experience.'
+                        : 'Even with Lightning Lane, your current selections exceed the available park hours before the nighttime show / park close.'}
+                    </p>
+                    <p style={{ margin: '0 0 6px' }}>
+                      Removed due to time limits: <strong>{removedAttractions.join(', ')}</strong>.
+                      {llFitsAll && ' Switching to Lightning Lane fits all of your selections into the day.'}
+                      {!llFitsAll && llFitsMore && ' Switching to Lightning Lane fits more of your must-do attractions.'}
+                    </p>
+                    {singlePassOptions.length > 0 && (
+                      <p style={{ margin: '0 0 6px', color: 'var(--brand-navy)', fontWeight: 600 }}>
+                        Single Pass Tip: Your plans can work with a Single Pass for{' '}
+                        <strong>{singlePassOptions.map((r) => r.name).join(' or ')}</strong> to
+                        cut out long standby waits.
+                      </p>
+                    )}
+                    <p style={{ margin: 0, fontSize: '0.81rem', color: 'var(--ink-secondary)' }}>
+                      You can also try arriving earlier{!useLL ? ', switching to Lightning Lane,' : ''} or removing an attraction.
+                    </p>
+                  </div>
+                  {!useLL && (
+                    <button
+                      type="button"
+                      className="cta-secondary"
+                      style={{ background: '#fff', borderColor: 'var(--warning)' }}
+                      onClick={() => {
+                        setUseLL(true);
+                        rebuildPlan({ useLL: true });
+                      }}
+                    >
+                      <Zap size={14} />
+                      Switch to Lightning Lane
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })() : (
+            /* Dynamic Lightning Lane ROI Banner */
+            <div
+              className={`verdict-box ${capacity.llRecommended ? 'selective' : 'worth-it'}`}
+              style={{ marginBottom: 12 }}
+            >
+              <div className="verdict-header">
+                <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.92rem' }}>
+                  <Zap size={16} />
+                  Day Capacity &amp; Lightning Lane Check
+                </strong>
+                <span className="verdict-badge">
+                  {capacity.llRecommended ? 'Lightning Lane Worth It' : 'Fits on Standby'}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: '0.85rem',
+                    color: 'var(--ink-primary)',
+                    flex: '1 1 300px',
+                  }}
+                >
+                  {capacity.llBannerText}
+                </p>
+                {capacity.llRecommended && !useLL && (
+                  <button
+                    type="button"
+                    className="cta-secondary"
+                    style={{ background: '#fff', borderColor: 'var(--warning)' }}
+                    onClick={() => {
+                      setUseLL(true);
+                      rebuildPlan({ useLL: true });
+                    }}
+                  >
+                    <Zap size={14} />
+                    Switch to Lightning Lane
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Live 16-Day Weather Guidance Strip */}
           {weatherForecast ? (
@@ -1265,26 +1354,6 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 Insert
               </button>
             </form>
-          )}
-
-          {removedAttractions.length > 0 && (
-            <div
-              className="verdict-box selective"
-              style={{ marginBottom: 14, borderColor: '#f59e0b' }}
-            >
-              <div className="verdict-header">
-                <strong style={{ fontSize: '0.9rem', color: 'var(--warning)' }}>
-                  Not Enough Time for All Selections
-                </strong>
-                <span className="verdict-badge">{removedAttractions.length} Removed</span>
-              </div>
-              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-primary)' }}>
-                Some of your selections were removed from your itinerary due to there not being
-                enough time before the nighttime show / park close:{' '}
-                <strong>{removedAttractions.join(', ')}</strong>. Try arriving earlier, switching to
-                Lightning Lane, or removing a Park Hop.
-              </p>
-            </div>
           )}
 
           {arrivedBanner && (

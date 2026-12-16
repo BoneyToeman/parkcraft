@@ -608,7 +608,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               <div className="legend-item">
                 <span>
                   <span className="legend-dot" style={{ background: '#60a5fa' }} />
-                  Tickets ({inputs.parkDays}d)
+                  Tickets ({inputs.parkDays}d{results.parkHopEnabled ? ` + Park Hop +$${results.parkHopTicketAddOn.toLocaleString()}` : ''})
                 </span>
                 <span className="mono">${results.ticketsCost.toLocaleString()}</span>
               </div>
@@ -793,13 +793,18 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </p>
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
               <span>
-                Cost/person: <strong className="mono">${results.llMultiRatePerPersonDay}/day</strong> (
+                LL Multi Pass: <strong className="mono">${results.llMultiRatePerPersonDay}/person/day</strong> (
                 <span className="mono">${results.llMultiPerPersonTotal}</span> total/person for{' '}
                 {results.llRecommendedDayCount} day{results.llRecommendedDayCount === 1 ? '' : 's'})
               </span>
               <span>
                 Group total: <strong className="mono">${results.llMultiCost.toLocaleString()}</strong>
               </span>
+              {results.parkHopEnabled && (
+                <span style={{ width: '100%', color: 'var(--brand-navy)', fontWeight: 600 }}>
+                  Park Hop active ({results.parkHopDays.join(' • ')}) — includes +${results.parkHopTicketAddOn.toLocaleString()} Park Hopper ticket add-on &amp; Park Hop Multi Pass pricing.
+                </span>
+              )}
             </div>
           </div>
 

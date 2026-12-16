@@ -37,6 +37,9 @@ export interface CalcResults {
   selectedHotel: HotelOption;
   avgHotelNightly: number;
   ticketsCost: number;
+  parkHopEnabled: boolean;
+  parkHopDays: string[];
+  parkHopTicketAddOn: number;
   hotelCost: number;
   tableServiceCashCost: number;
   quickServiceCashCost: number;
@@ -180,15 +183,53 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const hotelCost = Math.round(hotelCostRaw);
   const avgHotelNightly = Math.round(hotelCost / nights);
 
-  // Tickets
+  let savedCalendar: Record<number, {
+    dateLabel?: string;
+    primaryParkId: string;
+    parkHop: boolean;
+    hopParkIds: string[];
+    arrivalTimeMin: number;
+    useLL: boolean;
+    minChildHeight: number;
+    selectedRides: string[];
+  }> = {};
+  try {
+    const raw = localStorage.getItem('parkcraft_saved_calendar');
+    if (raw) savedCalendar = JSON.parse(raw);
+  } catch {
+    // ignore storage errors
+  }
+
+  const plannedKeys = Object.keys(savedCalendar)
+    .map(Number)
+    .filter((k) => !Number.isNaN(k) && k >= 0 && k < Math.min(10, parkDays));
+
+  const parkHopDays: string[] = [];
+  for (const idx of plannedKeys) {
+    const dayPlan = savedCalendar[idx];
+    if (dayPlan?.parkHop && (dayPlan.hopParkIds?.length ?? 0) > 0) {
+      const parkNames = [dayPlan.primaryParkId, ...dayPlan.hopParkIds]
+        .map((id) => PARKS.find((p) => p.id === id)?.shortName)
+        .filter(Boolean)
+        .join(' → ');
+      const dateStr = dayPlan.dateLabel ? ` (${dayPlan.dateLabel})` : '';
+      parkHopDays.push(`Day ${idx + 1}${dateStr}: ${parkNames}`);
+    }
+  }
+  const parkHopEnabled = parkHopDays.length > 0;
+
+  // Tickets (include Park Hopper add-on when any planned day uses Park Hop)
   const avgTicketDateMult = ticketMultiplierSum / nights;
   const baseTicketAdult = resort === 'wdw' ? 148 : 139;
   const multiDayDiscount = parkDays >= 5 ? 0.78 : parkDays >= 3 ? 0.88 : 1.0;
   const adultTicketPerDay = baseTicketAdult * avgTicketDateMult * multiDayDiscount;
   const kidTicketPerDay = adultTicketPerDay * 0.94;
-  const ticketsCost = Math.round(
+  const baseTicketsCost = Math.round(
     parkDays * (adults * adultTicketPerDay + kids * kidTicketPerDay)
   );
+  const parkHopPerPerson = parkHopEnabled ? (resort === 'wdw' ? 75 : 65) : 0;
+  const parkHopTicketAddOn = Math.round(totalGuests * parkHopPerPerson);
+  const ticketsCost = baseTicketsCost + parkHopTicketAddOn;
 
   // Selected Quick Service & Table Service must-haves (with visit counts)
   const selectedAll = RESTAURANTS.filter(
@@ -232,7 +273,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const foodCost = tableServiceCashCost + quickServiceCashCost + snacksCashCost;
 
   // Lightning Lane Multi Pass + Single Pass (evaluated per planned day!)
-  const llMultiRatePerPersonDay =
+  const baseLlMultiRate =
     resort === 'wdw'
       ? dominantTier === 'value'
         ? 22
@@ -244,27 +285,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         : dominantTier === 'regular'
           ? 32
           : 36;
-
-  let savedCalendar: Record<number, {
-    dateLabel?: string;
-    primaryParkId: string;
-    parkHop: boolean;
-    hopParkIds: string[];
-    arrivalTimeMin: number;
-    useLL: boolean;
-    minChildHeight: number;
-    selectedRides: string[];
-  }> = {};
-  try {
-    const raw = localStorage.getItem('parkcraft_saved_calendar');
-    if (raw) savedCalendar = JSON.parse(raw);
-  } catch {
-    // ignore storage errors
-  }
-
-  const plannedKeys = Object.keys(savedCalendar)
-    .map(Number)
-    .filter((k) => !Number.isNaN(k) && k >= 0 && k < Math.min(10, parkDays));
+  // Park Hop Multi Pass uses the highest-tier park rate for the day
+  const llMultiRatePerPersonDay = parkHopEnabled ? baseLlMultiRate + 5 : baseLlMultiRate;
 
   const llRecommendedDays: string[] = [];
   let llRecommendedDayCount = 0;
@@ -289,7 +311,10 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
           .filter(Boolean)
           .join(' → ');
         const dateStr = dayPlan.dateLabel ? ` (${dayPlan.dateLabel})` : '';
-        llRecommendedDays.push(`Day ${idx + 1}${dateStr}: ${parkNames}`);
+        const dayRate = dayPlan.parkHop && (dayPlan.hopParkIds?.length ?? 0) > 0
+          ? baseLlMultiRate + 5
+          : baseLlMultiRate;
+        llRecommendedDays.push(`Day ${idx + 1}${dateStr}: ${parkNames} ($${dayRate}/person LL Multi Pass)`);
       }
     }
     llRecommendedDayCount = llRecommendedDays.length;
@@ -554,6 +579,9 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     selectedHotel,
     avgHotelNightly,
     ticketsCost,
+    parkHopEnabled,
+    parkHopDays,
+    parkHopTicketAddOn,
     hotelCost,
     tableServiceCashCost,
     quickServiceCashCost,

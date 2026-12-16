@@ -1368,6 +1368,90 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
         {/* Right Main Area */}
         <div>
+          {(() => {
+            if (!parkHop || activeParks.length < 2 || !hasSpecialEventTicket) return null;
+            const finalParkId = activeParks[activeParks.length - 1];
+            const specialParkId = activeParks.find((id) => Boolean(parkSchedules[id]?.specialEvent));
+            if (!specialParkId || specialParkId === finalParkId) return null;
+            const specialEvent = parkSchedules[specialParkId]!.specialEvent!;
+            const specialParkName = PARKS.find((p) => p.id === specialParkId)!.shortName;
+            const newStart = activeParks.find((id) => id !== specialParkId)!;
+            const newStartName = PARKS.find((p) => p.id === newStart)!.shortName;
+            const newHopIds = [
+              ...activeParks.filter((id) => id !== newStart && id !== specialParkId),
+              specialParkId,
+            ];
+            const newDep = specialEvent.endMin;
+            const newArr = clampArrivalForPark(newStart, arrivalTimeMin);
+
+            return (
+              <div
+                className="verdict-box selective"
+                style={{
+                  marginBottom: 12,
+                  borderColor: '#7c3aed',
+                  background: '#f5f3ff',
+                }}
+              >
+                <div className="verdict-header">
+                  <strong
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: '0.92rem',
+                      color: '#6d28d9',
+                    }}
+                  >
+                    <Zap size={16} />
+                    Recommendation — End Your Day at {specialParkName}
+                  </strong>
+                  <span
+                    className="verdict-badge"
+                    style={{ background: '#ede9fe', color: '#6d28d9' }}
+                  >
+                    {specialEvent.label}
+                  </span>
+                </div>
+                <p style={{ margin: '6px 0 8px', fontSize: '0.84rem', color: '#4c1d95', lineHeight: 1.45 }}>
+                  You selected a <strong>{specialEvent.label}</strong> ticket, which runs until{' '}
+                  <strong>{formatMinutes(specialEvent.endMin)}</strong> at{' '}
+                  <strong>{specialParkName}</strong>, but your current hop ends at{' '}
+                  <strong>{PARKS.find((p) => p.id === finalParkId)!.shortName}</strong>. Start at{' '}
+                  <strong>{newStartName}</strong> and end at <strong>{specialParkName}</strong> so
+                  you don&apos;t miss your special event!
+                </p>
+                <button
+                  type="button"
+                  className="cta-secondary"
+                  style={{
+                    background: '#fff',
+                    borderColor: '#7c3aed',
+                    color: '#6d28d9',
+                    fontSize: '0.8rem',
+                    padding: '6px 12px',
+                    fontWeight: 600,
+                  }}
+                  onClick={() => {
+                    recordPlanChange();
+                    setParkId(newStart);
+                    setHopParkIds(newHopIds);
+                    setArrivalTimeMin(newArr);
+                    setDepartureTimeMin(newDep);
+                    setShowSwitchRemoved(false);
+                    rebuildPlan({
+                      parkId: newStart,
+                      hopParkIds: newHopIds,
+                      arrivalTimeMin: newArr,
+                      departureTimeMin: newDep,
+                    });
+                  }}
+                >
+                  Start at {newStartName} (End at {specialParkName})
+                </button>
+              </div>
+            );
+          })()}
           {/* Our Recommendations (replaces Day Capacity & LL Check when selections exceed available time) */}
           {removedAttractions.length > 0 ? (() => {
             const parkOpenMin =

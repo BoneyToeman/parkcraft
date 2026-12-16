@@ -3,12 +3,10 @@ import {
   ArrowDown,
   ArrowUp,
   Calendar,
-  Check,
   Clock,
   CloudSun,
   Plus,
   Printer,
-  RefreshCw,
   RotateCcw,
   Trash2,
   Zap,
@@ -17,7 +15,6 @@ import { ATTRACTIONS, PARKS, type ParkId, type ResortId } from '../data/parks';
 import type { PaceStyle } from '../utils/calculator';
 import {
   analyzeDayCapacity,
-  findSwapAttraction,
   formatMinutes,
   generateItinerary,
   getParkCloseMin,
@@ -328,45 +325,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
   const applyDelay = (nextDelay: number) => {
     setDelayMin(nextDelay);
-    setItems((prev) => recalculateTimeline(prev, arrivalTimeMin, nextDelay, parkCloseMin));
-  };
-
-  const handleSwapRideDown = (uid: string) => {
-    setItems((prev) => {
-      const existingIds = new Set(
-        prev.map((i) => i.attractionId).filter((id): id is string => Boolean(id))
-      );
-      const updated = prev.map((item) => {
-        if (item.uid !== uid) return item;
-        const swap = findSwapAttraction(
-          activeParks,
-          item.attractionId,
-          existingIds,
-          minChildHeight,
-          false
-        );
-        if (!swap) return item;
-        return {
-          ...item,
-          title: swap.name,
-          parkId: swap.parkId,
-          land: `${PARKS.find((p) => p.id === swap.parkId)?.shortName} • ${swap.land}`,
-          attractionId: swap.id,
-          durationMin: swap.durationMin,
-          waitMin: useLL && swap.llTier !== 'standby' ? swap.llWaitMin : swap.standbyWaitMin,
-          indoor: swap.indoor,
-          note: swap.tip,
-          swappedFrom: `Swapped (was ${item.title})`,
-        };
-      });
-      return recalculateTimeline(updated, arrivalTimeMin, delayMin, parkCloseMin);
-    });
-  };
-
-  const handleToggleDone = (uid: string) => {
-    setItems((prev) =>
-      prev.map((item) => (item.uid === uid ? { ...item, done: !item.done } : item))
-    );
+    setItems((prev) => recalculateTimeline(prev, arrivalTimeMin, nextDelay, parkCloseMin, useLL));
   };
 
   const handleMove = (index: number, dir: -1 | 1) => {
@@ -376,7 +335,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const copy = [...prev];
       const [moved] = copy.splice(index, 1);
       copy.splice(target, 0, moved);
-      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin);
+      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin, useLL);
     });
   };
 
@@ -386,7 +345,8 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         prev.filter((i) => i.uid !== uid),
         arrivalTimeMin,
         delayMin,
-        parkCloseMin
+        parkCloseMin,
+        useLL
       )
     );
   };
@@ -410,7 +370,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const insertAt = Math.min(prev.length, 3);
       const copy = [...prev];
       copy.splice(insertAt, 0, { ...newStop, computedStartMin: 0 });
-      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin);
+      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin, useLL);
     });
     setCustomTitle('');
     setShowAddForm(false);
@@ -911,13 +871,18 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem' }}>
                 <CloudSun size={17} color="var(--brand-blue)" />
                 <span>
-                  <strong>Live Weather:</strong> {weatherForecast.summary}
+                  <strong>
+                    {weatherForecast.sourceType === 'live' ? 'Live Weather:' : 'Estimated Weather:'}
+                  </strong>{' '}
+                  {weatherForecast.summary}
                 </span>
               </div>
               <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                {weatherForecast.isLiveForecast
-                  ? `Hourly forecast for ${weatherForecast.dateIso}`
-                  : `Showing current park conditions (${weatherForecast.dateIso}; 16-day forecast updates closer to trip)`}
+                {weatherForecast.sourceType === 'live'
+                  ? `Live 16-day hourly forecast for ${weatherForecast.dateIso}`
+                  : weatherForecast.sourceType === 'historical'
+                    ? `Historical estimate (same date last year: ${weatherForecast.dateIso})`
+                    : `Seasonal climate estimate for ${weatherForecast.dateIso}`}
               </span>
             </div>
           )}
@@ -1113,28 +1078,6 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   <div className="stop-actions">
                     <button
                       type="button"
-                      className={`icon-btn ${item.done ? 'done-active' : ''}`}
-                      onClick={() => handleToggleDone(item.uid)}
-                      title="Mark done"
-                    >
-                      <Check size={13} />
-                      {item.done ? 'Done' : 'Check'}
-                    </button>
-
-                    {item.kind === 'attraction' && !item.done && (
-                      <button
-                        type="button"
-                        className="icon-btn swap-btn"
-                        onClick={() => handleSwapRideDown(item.uid)}
-                        title="Ride down? Swap for best nearby alternative"
-                      >
-                        <RefreshCw size={13} />
-                        Swap
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
                       className="icon-btn"
                       disabled={idx === 0}
                       onClick={() => handleMove(idx, -1)}
@@ -1155,7 +1098,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       type="button"
                       className="icon-btn"
                       onClick={() => handleRemove(item.uid)}
-                      title="Skip this stop"
+                      title="Remove this stop"
                     >
                       <Trash2 size={13} />
                     </button>

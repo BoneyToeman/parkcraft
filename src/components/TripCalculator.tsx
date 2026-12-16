@@ -209,7 +209,18 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                       d.setDate(d.getDate() + 4);
                       nextOut = d.toISOString().slice(0, 10);
                     }
-                    onChange({ ...inputs, checkInDate: nextIn, checkOutDate: nextOut });
+                    const diffDays = Math.round(
+                      (new Date(nextOut + 'T12:00:00').getTime() -
+                        new Date(nextIn + 'T12:00:00').getTime()) /
+                        (1000 * 60 * 60 * 24)
+                    );
+                    const syncedParkDays = Math.min(8, Math.max(1, diffDays || 1));
+                    onChange({
+                      ...inputs,
+                      checkInDate: nextIn,
+                      checkOutDate: nextOut,
+                      parkDays: syncedParkDays,
+                    });
                   }}
                 />
               </div>
@@ -229,7 +240,21 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                   className="text-input"
                   min={inputs.checkInDate}
                   value={inputs.checkOutDate}
-                  onChange={(e) => update('checkOutDate', e.target.value)}
+                  onChange={(e) => {
+                    const nextOut = e.target.value;
+                    if (!nextOut) return;
+                    const diffDays = Math.round(
+                      (new Date(nextOut + 'T12:00:00').getTime() -
+                        new Date(inputs.checkInDate + 'T12:00:00').getTime()) /
+                        (1000 * 60 * 60 * 24)
+                    );
+                    const syncedParkDays = Math.min(8, Math.max(1, diffDays || 1));
+                    onChange({
+                      ...inputs,
+                      checkOutDate: nextOut,
+                      parkDays: syncedParkDays,
+                    });
+                  }}
                 />
               </div>
             </div>

@@ -60,25 +60,91 @@ export function formatMinutes(totalMin: number): string {
 }
 
 export function getParkCloseMin(parkId: ParkId): number {
-  if (parkId === 'ak') return 19 * 60; // 7:00 PM
-  if (parkId === 'dl') return 22 * 60 + 30; // 10:30 PM
-  return 21 * 60 + 30; // 9:30 PM
+  if (parkId === 'ak') return 19 * 60;
+  if (parkId === 'dl') return 22 * 60 + 30;
+  return 21 * 60 + 30;
 }
 
 export function getNighttimeShowMin(parkId: ParkId): number {
   switch (parkId) {
     case 'ak':
-      return 18 * 60 + 30; // 6:30 PM Tree of Life Awakenings
+      return 18 * 60 + 30;
     case 'hs':
-      return 20 * 60 + 30; // 8:30 PM Fantasmic!
+      return 20 * 60 + 30;
     case 'dl':
-      return 21 * 60 + 30; // 9:30 PM Fireworks
+      return 21 * 60 + 30;
     case 'mk':
     case 'epcot':
     case 'dca':
     default:
-      return 21 * 60; // 9:00 PM Happily Ever After / Luminous / World of Color
+      return 21 * 60;
   }
+}
+
+/**
+ * Dynamic time-of-day wait curve:
+ * - Rope drop / < 9:30 AM: 0.35x - 0.55x
+ * - 9:30 AM - 11:00 AM: 0.80x
+ * - 11:00 AM - 12:30 PM: 1.00x
+ * - 12:30 PM - 4:00 PM (peak): 1.15x
+ * - 4:00 PM - 6:30 PM: 0.95x
+ * - 6:30 PM - 8:00 PM: 0.75x
+ * - >= 8:00 PM: 0.55x
+ */
+export function getTimeOfDayWait(
+  ride: Attraction,
+  clockMin: number,
+  useLL: boolean,
+  isRopeDrop: boolean
+): number {
+  if (isRopeDrop) {
+    return Math.max(10, Math.round(ride.standbyWaitMin * 0.35));
+  }
+  if (useLL && ride.llTier !== 'standby') {
+    // LL waits stay short, nudging slightly during peak midday
+    const peakBump = clockMin >= 12 * 60 && clockMin <= 16 * 60 ? 3 : 0;
+    return ride.llWaitMin + peakBump;
+  }
+
+  let mult = 1.0;
+  if (clockMin < 9 * 60 + 30) mult = 0.55;
+  else if (clockMin < 11 * 60) mult = 0.8;
+  else if (clockMin < 12 * 60 + 30) mult = 1.0;
+  else if (clockMin < 16 * 60) mult = 1.15;
+  else if (clockMin < 18 * 60 + 30) mult = 0.95;
+  else if (clockMin < 20 * 60) mult = 0.75;
+  else mult = 0.55;
+
+  return Math.max(8, Math.round((ride.standbyWaitMin * mult) / 5) * 5);
+}
+
+/**
+ * Smart ride selection by time of day:
+ * - Morning (< 11 AM): knock out highest-wait headliners first while queues are lowest
+ * - Midday peak (11 AM - 4:30 PM): prioritize indoor / lower-wait attractions to avoid peak sun & 90m lines
+ * - Evening (>= 4:30 PM): tackle remaining headliners as standby queues drop
+ */
+function pickBestNextRide(
+  remaining: Attraction[],
+  clockMin: number,
+  isFirstOfDay: boolean,
+  useLL: boolean
+): Attraction {
+  const sorted = [...remaining].sort((a, b) => {
+    if (isFirstOfDay || clockMin < 11 * 60) {
+      // Highest priority / longest peak wait first in the morning
+      return a.ropeDropPriority - b.ropeDropPriority;
+    }
+    if (!useLL && clockMin >= 11 * 60 && clockMin < 16 * 60 + 30) {
+      // Midday standby: prefer indoor & shorter waits
+      const scoreA = (a.indoor ? -20 : 15) + a.standbyWaitMin;
+      const scoreB = (b.indoor ? -20 : 15) + b.standbyWaitMin;
+      return scoreA - scoreB;
+    }
+    // Evening or Lightning Lane: priority order
+    return a.ropeDropPriority - b.ropeDropPriority;
+  });
+  return sorted[0];
 }
 
 export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
@@ -104,21 +170,23 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
       ? (activeParks.length - 1) * (PARKS.find((p) => p.id === lastPark)?.resort === 'dlr' ? 15 : 40)
       : 0;
 
+  let standbyClock = config.arrivalTimeMin;
+  let llClock = config.arrivalTimeMin;
   let standbyRideMin = 0;
   let llRideMin = 0;
 
-  rides.forEach((ride, idx) => {
-    const isRopeDrop =
-      idx === 0 &&
-      config.arrivalTimeMin <= parseTimeToMin(PARKS.find((p) => p.id === config.primaryParkId)!.typicalOpen);
-    const standbyWait = isRopeDrop ? Math.max(12, Math.round(ride.standbyWaitMin * 0.4)) : ride.standbyWaitMin;
-    const llWait =
-      !isRopeDrop && (ride.llTier === 'multi' || ride.llTier === 'single')
-        ? ride.llWaitMin
-        : standbyWait;
+  const openMin = parseTimeToMin(PARKS.find((p) => p.id === config.primaryParkId)!.typicalOpen);
 
-    standbyRideMin += standbyWait + ride.durationMin + walkBuffer;
-    llRideMin += llWait + ride.durationMin + walkBuffer;
+  rides.forEach((ride, idx) => {
+    const isRopeDrop = idx === 0 && config.arrivalTimeMin <= openMin;
+    const sWait = getTimeOfDayWait(ride, standbyClock, false, isRopeDrop);
+    const lWait = getTimeOfDayWait(ride, llClock, true, isRopeDrop);
+
+    standbyRideMin += sWait + ride.durationMin + walkBuffer;
+    standbyClock += sWait + ride.durationMin + walkBuffer;
+
+    llRideMin += lWait + ride.durationMin + walkBuffer;
+    llClock += lWait + ride.durationMin + walkBuffer;
   });
 
   const standbyMinutesNeeded = standbyRideMin + mealAndBreakMin + hopTransitMin;
@@ -159,7 +227,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
   const parkCloseMin = Math.max(...activeParks.map(getParkCloseMin));
   const showStartMin = getNighttimeShowMin(finalPark.id);
-  const showPrepMin = showStartMin - 25; // arrive 25 min before showtime
+  const showPrepMin = showStartMin - 25;
 
   const openMin = parseTimeToMin(primaryPark.typicalOpen);
   const isEarlyArrival = config.arrivalTimeMin <= openMin;
@@ -198,27 +266,13 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       }
     }
 
-    const parkRides = ATTRACTIONS.filter((a) => a.parkId === pId)
+    const remaining = ATTRACTIONS.filter((a) => a.parkId === pId)
       .filter((a) => config.selectedRideIds.includes(a.id))
-      .filter((a) => (config.minChildHeight === 0 ? true : a.minHeightInches <= config.minChildHeight))
-      .sort((a, b) => a.ropeDropPriority - b.ropeDropPriority);
+      .filter((a) => (config.minChildHeight === 0 ? true : a.minHeightInches <= config.minChildHeight));
 
-    parkRides.forEach((ride, idx) => {
-      const isRopeDrop = parkIdx === 0 && idx === 0 && isEarlyArrival;
-      const useLL =
-        config.useLightningLane &&
-        !isRopeDrop &&
-        (ride.llTier === 'multi' || ride.llTier === 'single');
-
-      const waitMin = isRopeDrop
-        ? Math.max(12, Math.round(ride.standbyWaitMin * 0.4))
-        : useLL
-          ? ride.llWaitMin
-          : ride.standbyWaitMin;
-
-      const blockMin = waitMin + ride.durationMin + walkBuffer;
-
-      // Check if we need to insert Lunch or Dinner first
+    let rideIdx = 0;
+    while (remaining.length > 0) {
+      // Insert Lunch or Dinner if we're in meal windows
       if (!lunchInserted && cursor >= 11 * 60 + 30 && cursor <= 14 * 60 + 30 && cursor + 55 < showPrepMin) {
         lunchInserted = true;
         rawItems.push({
@@ -235,6 +289,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
           done: false,
         });
         cursor += 55 + walkBuffer;
+        continue;
       }
 
       if (!dinnerInserted && cursor >= 17 * 60 && cursor + 55 < showPrepMin) {
@@ -253,13 +308,26 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
           done: false,
         });
         cursor += 55 + walkBuffer;
+        continue;
       }
 
-      // Check if this attraction fits before the nighttime show / park close
+      const isRopeDrop = parkIdx === 0 && rideIdx === 0 && isEarlyArrival;
+      const ride = pickBestNextRide(remaining, cursor, isRopeDrop, config.useLightningLane);
+      const removeIdx = remaining.findIndex((r) => r.id === ride.id);
+      remaining.splice(removeIdx, 1);
+
+      const waitMin = getTimeOfDayWait(ride, cursor, config.useLightningLane, isRopeDrop);
+      const blockMin = waitMin + ride.durationMin + walkBuffer;
+
       if (cursor + blockMin > showPrepMin) {
         removedAttractions.push(ride.name);
-        return;
+        continue;
       }
+
+      const useLL =
+        config.useLightningLane &&
+        !isRopeDrop &&
+        (ride.llTier === 'multi' || ride.llTier === 'single');
 
       const strategyTag: ItineraryItem['strategyTag'] = isRopeDrop
         ? 'Rope Drop'
@@ -270,7 +338,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
           : 'Standby';
 
       rawItems.push({
-        uid: `ride-${ride.id}-${parkIdx}-${idx}`,
+        uid: `ride-${ride.id}-${parkIdx}-${rideIdx}`,
         kind: 'attraction',
         title: ride.name,
         parkId: pId,
@@ -285,10 +353,10 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       });
 
       cursor += blockMin;
-    });
+      rideIdx++;
+    }
   });
 
-  // If there is a gap > 30 min before the nighttime show prep, add an evening stroll/snack buffer
   if (showPrepMin - cursor >= 30) {
     rawItems.push({
       uid: 'break-evening-buffer',
@@ -305,7 +373,6 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
     });
   }
 
-  // Pin Nighttime Spectacular to its actual showtime!
   if (config.arrivalTimeMin <= showStartMin) {
     rawItems.push({
       uid: 'finale-night',
@@ -324,7 +391,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   }
 
   return {
-    items: recalculateTimeline(rawItems, config.arrivalTimeMin, 0, parkCloseMin),
+    items: recalculateTimeline(rawItems, config.arrivalTimeMin, 0, parkCloseMin, config.useLightningLane),
     removedAttractions,
   };
 }
@@ -333,7 +400,8 @@ export function recalculateTimeline(
   items: Omit<ItineraryItem, 'computedStartMin'>[] | ItineraryItem[],
   startMinute: number,
   delayMinutes: number,
-  _parkCloseMin: number = 21 * 60 + 30
+  _parkCloseMin: number = 21 * 60 + 30,
+  useLL: boolean = false
 ): ItineraryItem[] {
   const walkBuffer = 12;
   let cursor = startMinute + delayMinutes;
@@ -344,10 +412,23 @@ export function recalculateTimeline(
       cursor = item.fixedStartMin + item.durationMin + walkBuffer;
       return { ...item, computedStartMin };
     }
+
     const computedStartMin = cursor;
-    cursor += item.waitMin + item.durationMin + walkBuffer;
+    let updatedWait = item.waitMin;
+
+    // Dynamically recompute wait time for the item's new clock time!
+    if (item.kind === 'attraction' && item.attractionId) {
+      const ride = ATTRACTIONS.find((a) => a.id === item.attractionId);
+      if (ride) {
+        const isRopeDrop = item.strategyTag === 'Rope Drop' && delayMinutes === 0 && computedStartMin <= 9 * 60 + 15;
+        updatedWait = getTimeOfDayWait(ride, computedStartMin, useLL, isRopeDrop);
+      }
+    }
+
+    cursor += updatedWait + item.durationMin + walkBuffer;
     return {
       ...item,
+      waitMin: updatedWait,
       computedStartMin,
     };
   });

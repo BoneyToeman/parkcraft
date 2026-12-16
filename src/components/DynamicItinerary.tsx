@@ -1393,6 +1393,66 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               ? llSim.removedAttractions.length < removedAttractions.length
               : false;
 
+            // Check if starting at a different park in this Park Hop makes the plan fit (or fit more)
+            let bestAltStart: {
+              altParkId: ParkId;
+              altParkName: string;
+              altHopIds: ParkId[];
+              altFinalParkName: string;
+              altDep: number;
+              altArr: number;
+              removedCount: number;
+              fitsAll: boolean;
+            } | null = null;
+
+            if (parkHop && activeParks.length >= 2) {
+              for (const altStart of activeParks.filter((p) => p !== parkId)) {
+                const altHopIds = activeParks.filter((p) => p !== altStart);
+                const altFinalId = altHopIds[altHopIds.length - 1];
+                const altFinalSched = parkSchedules[altFinalId];
+                const altCloseMin =
+                  hasSpecialEventTicket && altFinalSched?.specialEvent
+                    ? altFinalSched.specialEvent.endMin
+                    : altFinalSched?.closeMin ?? getParkCloseMin(altFinalId);
+                const altDep =
+                  departureTimeMin >= parkCloseMin || departureTimeMin > altCloseMin
+                    ? altCloseMin
+                    : departureTimeMin;
+                const altArr = clampArrivalForPark(altStart, arrivalTimeMin);
+                const altSim = generateItinerary({
+                  primaryParkId: altStart,
+                  parkHop: true,
+                  hopParkIds: altHopIds,
+                  arrivalTimeMin: altArr,
+                  departureTimeMin: altDep,
+                  hasSpecialEventTicket,
+                  pace: initialPace,
+                  useLightningLane: useLL,
+                  selectedSinglePassIds,
+                  minChildHeight,
+                  selectedRideIds: selectedRides,
+                  selectedRestaurantIds,
+                  weatherForecast,
+                  parkSchedules,
+                });
+                const altRemoved = altSim.removedAttractions.length;
+                if (altRemoved < removedAttractions.length) {
+                  if (!bestAltStart || altRemoved < bestAltStart.removedCount) {
+                    bestAltStart = {
+                      altParkId: altStart,
+                      altParkName: PARKS.find((p) => p.id === altStart)!.shortName,
+                      altHopIds,
+                      altFinalParkName: PARKS.find((p) => p.id === altFinalId)!.shortName,
+                      altDep,
+                      altArr,
+                      removedCount: altRemoved,
+                      fitsAll: altRemoved === 0,
+                    };
+                  }
+                }
+              }
+            }
+
             const altActions: string[] = [];
             if (canArriveEarlier) altActions.push('arriving earlier');
             if (!useLL) altActions.push('switching to Lightning Lane');
@@ -1434,6 +1494,56 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       {llFitsAll && ' Switching to Lightning Lane fits all of your selections into the day.'}
                       {!llFitsAll && llFitsMore && ' Switching to Lightning Lane fits more of your must-do attractions.'}
                     </p>
+                    {bestAltStart && (
+                      <div
+                        style={{
+                          margin: '0 0 8px',
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          background: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.82rem', color: 'var(--brand-navy)', fontWeight: 600, flex: '1 1 220px' }}>
+                          Starting Park Tip:{' '}
+                          {bestAltStart.fitsAll
+                            ? `Starting at ${bestAltStart.altParkName} instead of ${PARKS.find((p) => p.id === parkId)!.shortName} gives you until ${formatMinutes(bestAltStart.altDep)} at ${bestAltStart.altFinalParkName} and makes your full plan fit in 1 day!`
+                            : `Starting at ${bestAltStart.altParkName} instead of ${PARKS.find((p) => p.id === parkId)!.shortName} fits ${removedAttractions.length - bestAltStart.removedCount} more attraction(s) into your day.`}
+                        </span>
+                        <button
+                          type="button"
+                          className="cta-secondary"
+                          style={{
+                            background: '#fff',
+                            borderColor: 'var(--brand-blue)',
+                            color: 'var(--brand-blue)',
+                            fontSize: '0.78rem',
+                            padding: '5px 10px',
+                          }}
+                          onClick={() => {
+                            const chosen = bestAltStart!;
+                            setParkId(chosen.altParkId);
+                            setHopParkIds(chosen.altHopIds);
+                            setArrivalTimeMin(chosen.altArr);
+                            setDepartureTimeMin(chosen.altDep);
+                            setShowSwitchRemoved(false);
+                            rebuildPlan({
+                              parkId: chosen.altParkId,
+                              hopParkIds: chosen.altHopIds,
+                              arrivalTimeMin: chosen.altArr,
+                              departureTimeMin: chosen.altDep,
+                            });
+                          }}
+                        >
+                          Start at {bestAltStart.altParkName}
+                        </button>
+                      </div>
+                    )}
                     {singlePassOptions.length > 0 && (
                       <div style={{ margin: '0 0 8px' }}>
                         <p style={{ margin: '0 0 6px', color: 'var(--brand-navy)', fontWeight: 600 }}>

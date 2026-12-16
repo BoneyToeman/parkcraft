@@ -327,15 +327,23 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
   const finalSched = config.parkSchedules?.[finalPark.id];
   const hasActiveSpecialEvent = Boolean(config.hasSpecialEventTicket && finalSched?.specialEvent);
+  const hasActiveExtendedEvening = Boolean(
+    !hasActiveSpecialEvent && config.hasExtendedEvening && finalSched?.extendedEvening
+  );
   const parkCloseMin = hasActiveSpecialEvent
     ? finalSched!.specialEvent!.endMin
-    : config.hasExtendedEvening && finalSched?.extendedEvening
-      ? finalSched.extendedEvening.endMin
+    : hasActiveExtendedEvening
+      ? finalSched!.extendedEvening!.endMin
       : finalSched?.closeMin ?? getParkCloseMin(finalPark.id);
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const showStartMin = getNighttimeShowMin(finalPark.id);
+  const includesExtendedNightShow =
+    hasActiveExtendedEvening &&
+    config.arrivalTimeMin <= showStartMin &&
+    effectiveEndMin > showStartMin + 25;
   const includesNightShow =
     !hasActiveSpecialEvent &&
+    !includesExtendedNightShow &&
     config.arrivalTimeMin <= showStartMin &&
     effectiveEndMin >= showStartMin + 25;
   const showPrepMin = includesNightShow ? showStartMin - 25 : effectiveEndMin;
@@ -349,7 +357,17 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
               h.startMin + h.durationMin <= effectiveEndMin
           )
           .sort((a, b) => a.startMin - b.startMin)
-      : [];
+      : includesExtendedNightShow
+        ? [
+            {
+              title: `${finalPark.shortName} Nighttime Spectacular`,
+              startMin: showStartMin,
+              durationMin: 25,
+              land: `${finalPark.shortName} • Central Hub`,
+              note: `${finalPark.fireworksNote} (Showtime: ${formatMinutes(showStartMin)} — Extended Evening Hours continue afterward until ${formatMinutes(effectiveEndMin)}).`,
+            },
+          ]
+        : [];
 
   const openMin =
     config.parkSchedules?.[config.primaryParkId]?.openMin ??

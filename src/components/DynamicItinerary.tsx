@@ -124,7 +124,7 @@ function getArrivalOptions(
 function getDepartureOptions(
   parkCloseMin: number,
   arrivalTimeMin: number,
-  isSpecialEventEnd?: boolean
+  endLabel: string = 'Park Close'
 ): Array<{ min: number; label: string }> {
   const opts: Array<{ min: number; label: string }> = [];
   const startMin = Math.max(arrivalTimeMin + 120, 12 * 60);
@@ -133,7 +133,7 @@ function getDepartureOptions(
   }
   opts.push({
     min: parkCloseMin,
-    label: `${formatMinutes(parkCloseMin)} (${isSpecialEventEnd ? 'Event End' : 'Park Close'})`,
+    label: `${formatMinutes(parkCloseMin)} (${endLabel})`,
   });
   return opts;
 }
@@ -315,7 +315,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             ? finalSched.extendedEvening.endMin
             : finalSched?.closeMin ?? getParkCloseMin(finalParkId);
       const staticClose = getParkCloseMin(finalParkId);
-      if (departureTimeMin >= staticClose || departureTimeMin > liveClose) {
+      const wasAtRegularClose =
+        finalSched !== undefined && departureTimeMin === finalSched.closeMin;
+      if (
+        departureTimeMin >= staticClose ||
+        departureTimeMin > liveClose ||
+        (hotelExt && finalSched?.extendedEvening && wasAtRegularClose)
+      ) {
         setDepartureTimeMin(liveClose);
       }
     });
@@ -554,7 +560,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     const prevClose = prevParkCloseRef.current;
     if (prevClose !== parkCloseMin) {
       prevParkCloseRef.current = parkCloseMin;
-      if (departureTimeMin >= prevClose || departureTimeMin > parkCloseMin) {
+      const finalSched = parkSchedules[activeParks[activeParks.length - 1]];
+      const wasAtRegularClose =
+        finalSched !== undefined && departureTimeMin === finalSched.closeMin;
+      if (
+        departureTimeMin >= prevClose ||
+        departureTimeMin > parkCloseMin ||
+        (hasExtendedEvening && finalSched?.extendedEvening && wasAtRegularClose)
+      ) {
         setDepartureTimeMin(parkCloseMin);
         rebuildPlan({ departureTimeMin: parkCloseMin, skipChangeCount: true });
       }
@@ -1072,6 +1085,11 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 arrivalTimeMin,
                 hasSpecialEventTicket &&
                   activeParks.some((id) => Boolean(parkSchedules[id]?.specialEvent))
+                  ? 'Event End'
+                  : hasExtendedEvening &&
+                      parkSchedules[activeParks[activeParks.length - 1]]?.extendedEvening
+                    ? 'Extended Evening End'
+                    : 'Park Close'
               ).map((opt) => (
                 <option key={opt.min} value={opt.min}>
                   {opt.label}
@@ -2089,18 +2107,32 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           )}
 
           {/* Live Disney Calendar Alerts (Special Ticketed Events / Early Close / Extended Evening Hours) */}
-          {activeParks.map((pId) => {
+          {activeParks.map((pId, pIdx) => {
             const sched = parkSchedules[pId];
             if (!sched) return null;
             const pName = PARKS.find((p) => p.id === pId)?.name ?? pId;
-            const activeHotelId = hotelByNight?.[activeDayIndex] ?? hotelId;
-            const activeHotel =
-              HOTELS.find((h) => h.id === activeHotelId && h.resort === resort) ??
-              HOTELS.find((h) => h.resort === resort);
+            const isLastPark = pIdx === activeParks.length - 1;
+
+            let leavesParkAtMin = departureTimeMin;
+            if (!isLastPark) {
+              const hopOut = items.find((it) => it.kind === 'transit' && it.fromParkId === pId);
+              if (hopOut) {
+                leavesParkAtMin = hopOut.computedStartMin;
+              } else {
+                const lastInPark = [...items].reverse().find((it) => it.parkId === pId);
+                if (lastInPark) {
+                  leavesParkAtMin =
+                    lastInPark.computedStartMin + lastInPark.waitMin + lastInPark.durationMin;
+                }
+              }
+            }
+            const showSpecialEventAlert =
+              Boolean(sched.specialEvent) &&
+              (hasSpecialEventTicket || leavesParkAtMin > sched.closeMin - 30);
 
             return (
               <React.Fragment key={`cal-alert-${pId}`}>
-                {sched.specialEvent && (
+                {showSpecialEventAlert && sched.specialEvent && (
                   <div
                     className={`verdict-box ${hasSpecialEventTicket ? 'worth-it' : 'selective'} no-print`}
                     style={{

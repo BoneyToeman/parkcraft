@@ -59,6 +59,19 @@ export function formatMinutes(totalMin: number): string {
   return `${h12}:${m.toString().padStart(2, '0')} ${period}`;
 }
 
+export function formatWaitDuration(totalMin: number): string {
+  const mins = Math.max(0, Math.round(totalMin));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) {
+    return `${m} ${m === 1 ? 'minute' : 'minutes'}`;
+  }
+  if (m === 0) {
+    return `${h} ${h === 1 ? 'hour' : 'hours'}`;
+  }
+  return `${h} ${h === 1 ? 'hour' : 'hours'} ${m} ${m === 1 ? 'minute' : 'minutes'}`;
+}
+
 export function getParkCloseMin(parkId: ParkId): number {
   if (parkId === 'ak') return 19 * 60;
   if (parkId === 'dl') return 22 * 60 + 30;

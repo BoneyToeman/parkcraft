@@ -128,7 +128,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
     </div>
   );
 
-  const llIncludedCost = results.llVerdict === 'Skip & Rope Drop' ? 0 : results.llMultiCost;
+  const llIncludedCost = results.llMultiCost;
   const total = Math.max(1, results.totalCost);
   const pctTickets = Math.round((results.ticketsCost / total) * 100);
   const pctHotel = Math.round((results.hotelCost / total) * 100);
@@ -608,13 +608,11 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
               <span>
                 Cost/person: <strong className="mono">${results.llMultiRatePerPersonDay}/day</strong> (
-                <span className="mono">${results.llMultiPerPersonTotal}</span> total/person)
+                <span className="mono">${results.llMultiPerPersonTotal}</span> total/person for{' '}
+                {results.llRecommendedDayCount} day{results.llRecommendedDayCount === 1 ? '' : 's'})
               </span>
               <span>
-                Group total: <span className="mono">${results.llMultiCost.toLocaleString()}</span>
-              </span>
-              <span>
-                Saves ~<span className="mono">{results.hoursSavedPerDay}</span> hrs/day
+                Group total: <strong className="mono">${results.llMultiCost.toLocaleString()}</strong>
               </span>
             </div>
           </div>

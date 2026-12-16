@@ -1,5 +1,6 @@
-import type { ResortId } from '../data/parks';
+import { PARKS, type ResortId } from '../data/parks';
 import { HOTELS, RESTAURANTS, type HotelOption, type RestaurantOption } from '../data/hotelsAndDining';
+import { analyzeDayCapacity } from './itinerary';
 
 export type PaceStyle = 'rope_drop' | 'standard' | 'relaxed';
 export type DateDemandTier = 'value' | 'regular' | 'peak';
@@ -34,6 +35,8 @@ export interface CalcResults {
   llMultiPerPersonTotal: number;
   llMultiCost: number;
   llSingleCost: number;
+  llRecommendedDayCount: number;
+  llRecommendedDays: string[];
   extrasCost: number;
   totalCost: number;
   perPersonPerDay: number;
@@ -203,7 +206,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const snacksCashCost = Math.round(foodDays * snacksPerDay * totalGuests * 7.5);
   const foodCost = tableServiceCashCost + quickServiceCashCost + snacksCashCost;
 
-  // Lightning Lane Multi Pass + Single Pass
+  // Lightning Lane Multi Pass + Single Pass (evaluated per planned day!)
   const llMultiRatePerPersonDay =
     resort === 'wdw'
       ? dominantTier === 'value'
@@ -217,10 +220,73 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
           ? 32
           : 36;
 
-  const llMultiPerPersonTotal = Math.round(parkDays * llMultiRatePerPersonDay);
+  let savedCalendar: Record<number, {
+    dateLabel?: string;
+    primaryParkId: string;
+    parkHop: boolean;
+    hopParkIds: string[];
+    arrivalTimeMin: number;
+    useLL: boolean;
+    minChildHeight: number;
+    selectedRides: string[];
+  }> = {};
+  try {
+    const raw = localStorage.getItem('parkcraft_saved_calendar');
+    if (raw) savedCalendar = JSON.parse(raw);
+  } catch {
+    // ignore storage errors
+  }
+
+  const plannedKeys = Object.keys(savedCalendar)
+    .map(Number)
+    .filter((k) => !Number.isNaN(k) && k >= 0 && k < Math.min(8, parkDays));
+
+  const llRecommendedDays: string[] = [];
+  let llRecommendedDayCount = 0;
+
+  if (plannedKeys.length > 0) {
+    for (let idx = 0; idx < Math.min(8, parkDays); idx++) {
+      const dayPlan = savedCalendar[idx];
+      if (!dayPlan) continue;
+      const cap = analyzeDayCapacity({
+        primaryParkId: dayPlan.primaryParkId as any,
+        parkHop: dayPlan.parkHop,
+        hopParkIds: (dayPlan.hopParkIds ?? []) as any,
+        arrivalTimeMin: dayPlan.arrivalTimeMin ?? 9 * 60,
+        pace,
+        useLightningLane: dayPlan.useLL ?? false,
+        minChildHeight: dayPlan.minChildHeight ?? 0,
+        selectedRideIds: dayPlan.selectedRides ?? [],
+      });
+      if (cap.llRecommended || dayPlan.useLL) {
+        const parkNames = [dayPlan.primaryParkId, ...(dayPlan.parkHop ? dayPlan.hopParkIds : [])]
+          .map((id) => PARKS.find((p) => p.id === id)?.shortName)
+          .filter(Boolean)
+          .join(' → ');
+        const dateStr = dayPlan.dateLabel ? ` (${dayPlan.dateLabel})` : '';
+        llRecommendedDays.push(`Day ${idx + 1}${dateStr}: ${parkNames}`);
+      }
+    }
+    llRecommendedDayCount = llRecommendedDays.length;
+  } else {
+    // Fallback before any day is planned
+    if (dominantTier === 'peak' || (dominantTier === 'regular' && pace !== 'rope_drop')) {
+      llRecommendedDayCount = parkDays;
+      for (let i = 0; i < parkDays; i++) {
+        llRecommendedDays.push(`Day ${i + 1}`);
+      }
+    } else if (dominantTier === 'regular') {
+      llRecommendedDayCount = Math.min(parkDays, Math.max(1, Math.ceil(parkDays / 2)));
+      for (let i = 0; i < llRecommendedDayCount; i++) {
+        llRecommendedDays.push(`Day ${i + 1}`);
+      }
+    }
+  }
+
+  const llMultiPerPersonTotal = Math.round(llRecommendedDayCount * llMultiRatePerPersonDay);
   const llMultiCost = Math.round(totalGuests * llMultiPerPersonTotal);
   const llSingleRate = dominantTier === 'peak' ? 22 : 17;
-  const llSingleCost = Math.round(totalGuests * Math.ceil(parkDays / 2) * llSingleRate);
+  const llSingleCost = Math.round(totalGuests * Math.ceil(llRecommendedDayCount / 2) * llSingleRate);
 
   const baseHoursSaved = dominantTier === 'peak' ? 3.5 : dominantTier === 'regular' ? 2.5 : 1.6;
   const paceFactor = pace === 'rope_drop' ? 0.95 : pace === 'standard' ? 1.1 : 1.15;
@@ -230,15 +296,26 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   let llVerdict: CalcResults['llVerdict'] = 'Worth It';
   let llReason = '';
 
-  if (dominantTier === 'peak' || (dominantTier === 'regular' && pace !== 'rope_drop')) {
+  if (plannedKeys.length > 0) {
+    if (llRecommendedDayCount === 0) {
+      llVerdict = 'Skip & Rope Drop';
+      llReason = `None of your ${plannedKeys.length} planned day(s) exceed Standby capacity—$0 Lightning Lane needed!`;
+    } else if (llRecommendedDayCount < parkDays) {
+      llVerdict = 'Selective Only';
+      llReason = `Recommended only on ${llRecommendedDayCount} of ${parkDays} day(s): ${llRecommendedDays.join(' • ')}. Other planned/light days fit on Standby.`;
+    } else {
+      llVerdict = 'Worth It';
+      llReason = `Recommended for all ${llRecommendedDayCount} planned day(s): ${llRecommendedDays.join(' • ')}.`;
+    }
+  } else if (dominantTier === 'peak' || (dominantTier === 'regular' && pace !== 'rope_drop')) {
     llVerdict = 'Worth It';
     llReason = `For your ${dominantTier}-demand dates, Lightning Lane Multi Pass saves ~${hoursSavedPerDay} hrs/day (~$${costPerHourSaved}/hr saved per person).`;
   } else if (dominantTier === 'regular' && pace === 'rope_drop') {
     llVerdict = 'Selective Only';
-    llReason = `Rope drop covers your top 2–3 rides for free on these dates. Buy Multi Pass only on Magic Kingdom / Hollywood Studios days.`;
+    llReason = `Rope drop covers your top 2–3 rides for free. Consider Multi Pass on ${llRecommendedDayCount} busiest day(s), or plan days in Dynamic Planner for per-day accuracy.`;
   } else {
     llVerdict = 'Skip & Rope Drop';
-    llReason = `Your dates fall in a lower-crowd window. Save $${llMultiCost.toLocaleString()} by arriving 30 min before opening.`;
+    llReason = `Your dates fall in a lower-crowd window. Save by arriving 30 min before opening on Standby Only.`;
   }
 
   // Disney Dining Plan Comparison (WDW)
@@ -284,7 +361,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   }
 
   const extrasCost = Math.round(totalGuests * 25 * parkDays * 0.5);
-  const llIncluded = llVerdict === 'Skip & Rope Drop' ? 0 : llMultiCost;
+  const llIncluded = llMultiCost;
   const totalCost = ticketsCost + hotelCost + foodCost + llIncluded + extrasCost;
   const perPersonPerDay = Math.round(totalCost / Math.max(1, totalGuests * parkDays));
 
@@ -304,6 +381,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     llMultiPerPersonTotal,
     llMultiCost,
     llSingleCost,
+    llRecommendedDayCount,
+    llRecommendedDays,
     extrasCost,
     totalCost,
     perPersonPerDay,

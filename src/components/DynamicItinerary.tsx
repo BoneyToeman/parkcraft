@@ -16,6 +16,7 @@ import type { PaceStyle } from '../utils/calculator';
 import {
   analyzeDayCapacity,
   formatMinutes,
+  formatWaitDuration,
   generateItinerary,
   getParkCloseMin,
   recalculateTimeline,
@@ -1017,7 +1018,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 >
                   <div className="time-col">
                     <span className="time-main">{formatMinutes(item.computedStartMin)}</span>
-                    <span className="time-dur">~{item.waitMin + item.durationMin}m total</span>
+                    <span className="time-dur">
+                      ~{formatWaitDuration(item.waitMin + item.durationMin)} total
+                    </span>
                   </div>
 
                   <div>
@@ -1068,7 +1071,8 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       {item.kind === 'attraction' && (
                         <>
                           {' '}
-                          • Est. wait <span className="mono">{item.waitMin}m</span>
+                          • Est. wait{' '}
+                          <span className="mono">{formatWaitDuration(item.waitMin)}</span>
                         </>
                       )}{' '}
                       — {item.note}

@@ -83,6 +83,90 @@ function getSpecialEventName(
   return 'Special Ticketed Event';
 }
 
+export interface SpecialEventHighlight {
+  title: string;
+  startMin: number;
+  durationMin: number;
+  land: string;
+  note: string;
+}
+
+export function getSpecialEventHighlights(
+  parkId: ParkId,
+  eventLabel: string
+): SpecialEventHighlight[] {
+  const lower = eventLabel.toLowerCase();
+  if (lower.includes('very merry christmas')) {
+    return [
+      {
+        title: "Minnie's Wonderful Christmastime Fireworks",
+        startMin: 22 * 60, // 10:00 PM
+        durationMin: 20,
+        land: 'Magic Kingdom • Central Hub',
+        note: "Special event holiday fireworks hosted by Minnie Mouse (10:00 PM) — claim a Main Street / Hub spot ~20 min early.",
+      },
+      {
+        title: "Mickey's Once Upon a Christmastime Parade",
+        startMin: 20 * 60 + 30, // 8:30 PM
+        durationMin: 25,
+        land: 'Magic Kingdom • Main Street / Frontierland',
+        note: 'First parade stepping off at 8:30 PM (second showing at 11:00 PM).',
+      },
+    ];
+  }
+  if (lower.includes('not-so-scary halloween')) {
+    return [
+      {
+        title: "Disney's Not-So-Spooky Spectacular Fireworks",
+        startMin: 22 * 60 + 15, // 10:15 PM
+        durationMin: 20,
+        land: 'Magic Kingdom • Central Hub',
+        note: 'Halloween fireworks & castle projections hosted by Jack Skellington (10:15 PM).',
+      },
+      {
+        title: "Mickey's Boo-To-You Halloween Parade",
+        startMin: 20 * 60 + 15, // 8:15 PM
+        durationMin: 25,
+        land: 'Magic Kingdom • Main Street / Frontierland',
+        note: 'Includes the Headless Horseman ride-through before the parade (8:15 PM; second showing 11:15 PM).',
+      },
+    ];
+  }
+  if (lower.includes('jollywood')) {
+    return [
+      {
+        title: 'Jingle Bell, Jingle BAM! Holiday Spectacular',
+        startMin: 22 * 60, // 10:00 PM
+        durationMin: 20,
+        land: 'Hollywood Studios • Chinese Theatre',
+        note: 'Special event projections, lasers & fireworks on the Chinese Theatre (10:00 PM).',
+      },
+      {
+        title: 'Disney Holidays in Hollywood Stage Show',
+        startMin: 20 * 60 + 15, // 8:15 PM
+        durationMin: 30,
+        land: 'Hollywood Studios • Theater of the Stars',
+        note: 'Live variety show with Kermit, Miss Piggy, Tiana & Belle.',
+      },
+    ];
+  }
+  if (lower.includes('oogie boogie')) {
+    return [
+      {
+        title: 'Frightfully Fun Parade',
+        startMin: 19 * 60 + 45, // 7:45 PM
+        durationMin: 25,
+        land: 'California Adventure • Performance Corridor',
+        note: 'Includes Headless Horseman & Disney Villains (7:45 PM; second showing 10:00 PM).',
+      },
+    ];
+  }
+  if (parkId === 'mk' || parkId === 'hs' || parkId === 'epcot' || parkId === 'dl' || parkId === 'dca') {
+    return [];
+  }
+  return [];
+}
+
 export async function fetchParkScheduleForDate(
   parkId: ParkId,
   dateIso: string

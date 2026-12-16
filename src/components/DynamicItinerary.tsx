@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -300,12 +300,20 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         setHasSpecialEventTicket(false);
       }
 
+      const activeHotelId = hotelByNight?.[activeDayIndex] ?? hotelId;
+      const activeHotel =
+        HOTELS.find((h) => h.id === activeHotelId && h.resort === resort) ??
+        HOTELS.find((h) => h.resort === resort);
+      const hotelExt = Boolean(activeHotel?.extendedEvening);
+
       const finalParkId = parksToFetch[parksToFetch.length - 1];
       const finalSched = nextSchedules[finalParkId];
       const liveClose =
         nextSpecialActive && finalSched?.specialEvent
           ? finalSched.specialEvent.endMin
-          : finalSched?.closeMin ?? getParkCloseMin(finalParkId);
+          : hotelExt && finalSched?.extendedEvening
+            ? finalSched.extendedEvening.endMin
+            : finalSched?.closeMin ?? getParkCloseMin(finalParkId);
       const staticClose = getParkCloseMin(finalParkId);
       if (departureTimeMin >= staticClose || departureTimeMin > liveClose) {
         setDepartureTimeMin(liveClose);
@@ -320,6 +328,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
   // Regenerate itinerary whenever live weather or live Disney park schedules update
   useEffect(() => {
+    const activeHId = hotelByNight?.[activeDayIndex] ?? hotelId;
+    const activeH =
+      HOTELS.find((h) => h.id === activeHId && h.resort === resort) ??
+      HOTELS.find((h) => h.resort === resort);
     const adapted = generateItinerary({
       primaryParkId: parkId,
       parkHop,
@@ -327,6 +339,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       arrivalTimeMin,
       departureTimeMin,
       hasSpecialEventTicket,
+      hasExtendedEvening: Boolean(activeH?.extendedEvening),
       pace: initialPace,
       useLightningLane: useLL,
       selectedSinglePassIds,
@@ -517,6 +530,12 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     [parkHop, parkId, hopParkIds]
   );
 
+  const activeHotelId = hotelByNight?.[activeDayIndex] ?? hotelId;
+  const activeHotel =
+    HOTELS.find((h) => h.id === activeHotelId && h.resort === resort) ??
+    HOTELS.find((h) => h.resort === resort);
+  const hasExtendedEvening = Boolean(activeHotel?.extendedEvening);
+
   const resortParks = useMemo(() => PARKS.filter((p) => p.resort === resort), [resort]);
   const parkCloseMin = useMemo(() => {
     const finalParkId = activeParks[activeParks.length - 1];
@@ -524,8 +543,24 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     if (hasSpecialEventTicket && sched?.specialEvent) {
       return sched.specialEvent.endMin;
     }
+    if (hasExtendedEvening && sched?.extendedEvening) {
+      return sched.extendedEvening.endMin;
+    }
     return sched?.closeMin ?? getParkCloseMin(finalParkId);
-  }, [activeParks, parkSchedules, hasSpecialEventTicket]);
+  }, [activeParks, parkSchedules, hasSpecialEventTicket, hasExtendedEvening]);
+
+  const prevParkCloseRef = useRef(parkCloseMin);
+  useEffect(() => {
+    const prevClose = prevParkCloseRef.current;
+    if (prevClose !== parkCloseMin) {
+      prevParkCloseRef.current = parkCloseMin;
+      if (departureTimeMin >= prevClose || departureTimeMin > parkCloseMin) {
+        setDepartureTimeMin(parkCloseMin);
+        rebuildPlan({ departureTimeMin: parkCloseMin, skipChangeCount: true });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parkCloseMin]);
 
   const capacity = useMemo(
     () =>
@@ -536,6 +571,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         arrivalTimeMin,
         departureTimeMin,
         hasSpecialEventTicket,
+        hasExtendedEvening,
         pace: initialPace,
         useLightningLane: useLL,
         selectedSinglePassIds,
@@ -543,7 +579,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         selectedRideIds: selectedRides,
         parkSchedules,
       }),
-    [parkId, parkHop, hopParkIds, arrivalTimeMin, departureTimeMin, hasSpecialEventTicket, initialPace, useLL, selectedSinglePassIds, minChildHeight, selectedRides, parkSchedules]
+    [parkId, parkHop, hopParkIds, arrivalTimeMin, departureTimeMin, hasSpecialEventTicket, hasExtendedEvening, initialPace, useLL, selectedSinglePassIds, minChildHeight, selectedRides, parkSchedules]
   );
 
   const rebuildPlan = (overrides?: {
@@ -582,6 +618,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       arrivalTimeMin: nextArrival,
       departureTimeMin: nextDeparture,
       hasSpecialEventTicket: nextSpecial,
+      hasExtendedEvening,
       pace: initialPace,
       useLightningLane: nextLL,
       selectedSinglePassIds: nextSinglePass,
@@ -1410,10 +1447,16 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 const altHopIds = activeParks.filter((p) => p !== altStart);
                 const altFinalId = altHopIds[altHopIds.length - 1];
                 const altFinalSched = parkSchedules[altFinalId];
+                // If user has a Special Event Ticket, do not recommend an order that leaves the Special Event park before the evening event
+                if (hasSpecialEventTicket && !altFinalSched?.specialEvent) {
+                  continue;
+                }
                 const altCloseMin =
                   hasSpecialEventTicket && altFinalSched?.specialEvent
                     ? altFinalSched.specialEvent.endMin
-                    : altFinalSched?.closeMin ?? getParkCloseMin(altFinalId);
+                    : hasExtendedEvening && altFinalSched?.extendedEvening
+                      ? altFinalSched.extendedEvening.endMin
+                      : altFinalSched?.closeMin ?? getParkCloseMin(altFinalId);
                 const altDep =
                   departureTimeMin >= parkCloseMin || departureTimeMin > altCloseMin
                     ? altCloseMin
@@ -1426,6 +1469,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   arrivalTimeMin: altArr,
                   departureTimeMin: altDep,
                   hasSpecialEventTicket,
+                  hasExtendedEvening,
                   pace: initialPace,
                   useLightningLane: useLL,
                   selectedSinglePassIds,

@@ -3,7 +3,10 @@ import { RESTAURANTS, type RestaurantOption } from '../data/hotelsAndDining';
 import { getParkHopRoute } from '../data/transit';
 import type { PaceStyle } from './calculator';
 import { isWeatherHarshAtTime, type DayWeatherForecast } from './weather';
-import type { DayParkSchedule } from './parkHours';
+import {
+  getSpecialEventHighlights,
+  type DayParkSchedule,
+} from './parkHours';
 
 export interface ItineraryItem {
   uid: string;
@@ -41,6 +44,7 @@ export interface ItineraryConfig {
   weatherForecast?: DayWeatherForecast | null;
   parkSchedules?: Partial<Record<ParkId, DayParkSchedule>>;
   hasSpecialEventTicket?: boolean;
+  hasExtendedEvening?: boolean;
 }
 
 export interface GeneratedItinerary {
@@ -242,7 +246,9 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
   const parkCloseMin =
     config.hasSpecialEventTicket && finalSched?.specialEvent
       ? finalSched.specialEvent.endMin
-      : finalSched?.closeMin ?? getParkCloseMin(finalParkId);
+      : config.hasExtendedEvening && finalSched?.extendedEvening
+        ? finalSched.extendedEvening.endMin
+        : finalSched?.closeMin ?? getParkCloseMin(finalParkId);
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const availableMinutes = Math.max(60, effectiveEndMin - config.arrivalTimeMin);
 
@@ -320,15 +326,30 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
 
   const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
   const finalSched = config.parkSchedules?.[finalPark.id];
-  const parkCloseMin =
-    config.hasSpecialEventTicket && finalSched?.specialEvent
-      ? finalSched.specialEvent.endMin
+  const hasActiveSpecialEvent = Boolean(config.hasSpecialEventTicket && finalSched?.specialEvent);
+  const parkCloseMin = hasActiveSpecialEvent
+    ? finalSched!.specialEvent!.endMin
+    : config.hasExtendedEvening && finalSched?.extendedEvening
+      ? finalSched.extendedEvening.endMin
       : finalSched?.closeMin ?? getParkCloseMin(finalPark.id);
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const showStartMin = getNighttimeShowMin(finalPark.id);
   const includesNightShow =
-    config.arrivalTimeMin <= showStartMin && effectiveEndMin >= showStartMin + 25;
+    !hasActiveSpecialEvent &&
+    config.arrivalTimeMin <= showStartMin &&
+    effectiveEndMin >= showStartMin + 25;
   const showPrepMin = includesNightShow ? showStartMin - 25 : effectiveEndMin;
+
+  const pendingSpecialHighlights =
+    hasActiveSpecialEvent && finalSched?.specialEvent
+      ? getSpecialEventHighlights(finalPark.id, finalSched.specialEvent.label)
+          .filter(
+            (h) =>
+              h.startMin >= config.arrivalTimeMin &&
+              h.startMin + h.durationMin <= effectiveEndMin
+          )
+          .sort((a, b) => a.startMin - b.startMin)
+      : [];
 
   const openMin =
     config.parkSchedules?.[config.primaryParkId]?.openMin ??
@@ -501,6 +522,28 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         continue;
       }
 
+      // Insert upcoming Special Event show/fireworks if we've reached its prep window
+      if (isLastPark && pendingSpecialHighlights.length > 0 && cursor >= pendingSpecialHighlights[0].startMin - 25) {
+        const hl = pendingSpecialHighlights.shift()!;
+        rawItems.push({
+          uid: `event-hl-${hl.startMin}`,
+          kind: 'finale',
+          title: hl.title,
+          parkId: pId,
+          land: hl.land,
+          durationMin: hl.durationMin,
+          waitMin: 15,
+          indoor: false,
+          strategyTag: 'Nighttime',
+          note: hl.note,
+          done: false,
+          fixedStartMin: hl.startMin,
+        });
+        itemsAddedInPark++;
+        cursor = Math.max(cursor, hl.startMin + hl.durationMin + walkBuffer);
+        continue;
+      }
+
       const isRopeDrop = parkIdx === 0 && rideIdx === 0 && isEarlyArrival;
       const ride = pickBestNextRide(
         remaining,
@@ -520,6 +563,33 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
 
       const waitMin = getTimeOfDayWait(ride, cursor, rideUsesLL, isRopeDrop);
       const blockMin = waitMin + ride.durationMin + walkBuffer;
+
+      // If this ride would overlap the next Special Event show, insert the show first so the ride can run after!
+      if (
+        isLastPark &&
+        pendingSpecialHighlights.length > 0 &&
+        cursor + blockMin > pendingSpecialHighlights[0].startMin - 10
+      ) {
+        remaining.push(ride);
+        const hl = pendingSpecialHighlights.shift()!;
+        rawItems.push({
+          uid: `event-hl-${hl.startMin}`,
+          kind: 'finale',
+          title: hl.title,
+          parkId: pId,
+          land: hl.land,
+          durationMin: hl.durationMin,
+          waitMin: 15,
+          indoor: false,
+          strategyTag: 'Nighttime',
+          note: hl.note,
+          done: false,
+          fixedStartMin: hl.startMin,
+        });
+        itemsAddedInPark++;
+        cursor = Math.max(cursor, hl.startMin + hl.durationMin + walkBuffer);
+        continue;
+      }
 
       if (cursor + blockMin > parkCutoffMin) {
         removedAttractions.push(ride.name);
@@ -591,6 +661,25 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         cursor = dinnerStart + dur + 10 + walkBuffer;
       }
     }
+  }
+
+  // Append any remaining Special Event shows/fireworks if rides finished earlier
+  for (const hl of pendingSpecialHighlights) {
+    rawItems.push({
+      uid: `event-hl-${hl.startMin}`,
+      kind: 'finale',
+      title: hl.title,
+      parkId: finalPark.id,
+      land: hl.land,
+      durationMin: hl.durationMin,
+      waitMin: 15,
+      indoor: false,
+      strategyTag: 'Nighttime',
+      note: hl.note,
+      done: false,
+      fixedStartMin: hl.startMin,
+    });
+    cursor = Math.max(cursor, hl.startMin + hl.durationMin + walkBuffer);
   }
 
   if (includesNightShow && showPrepMin - cursor >= 30) {

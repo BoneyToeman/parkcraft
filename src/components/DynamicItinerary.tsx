@@ -213,6 +213,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const [removedAttractions, setRemovedAttractions] = useState<string[]>(
     initialGenerated.removedAttractions
   );
+  const [showSwitchRemoved, setShowSwitchRemoved] = useState<boolean>(false);
 
   // Real-time weather forecast
   const [weatherForecast, setWeatherForecast] = useState<DayWeatherForecast | null>(null);
@@ -1240,21 +1241,157 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       {altSentence}
                     </p>
                   </div>
-                  {!useLL && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {!useLL && (
+                      <button
+                        type="button"
+                        className="cta-secondary"
+                        style={{ background: '#fff', borderColor: 'var(--warning)' }}
+                        onClick={() => {
+                          setUseLL(true);
+                          setShowSwitchRemoved(false);
+                          rebuildPlan({ useLL: true });
+                        }}
+                      >
+                        <Zap size={14} />
+                        Switch to Lightning Lane
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="cta-secondary"
-                      style={{ background: '#fff', borderColor: 'var(--warning)' }}
-                      onClick={() => {
-                        setUseLL(true);
-                        rebuildPlan({ useLL: true });
+                      style={{ background: '#fff' }}
+                      onClick={() => setShowSwitchRemoved((v) => !v)}
+                    >
+                      {showSwitchRemoved ? 'Hide Swap Options' : 'Switch Removed Attraction'}
+                    </button>
+                  </div>
+                </div>
+
+                {showSwitchRemoved && (() => {
+                  const targetRemName = removedAttractions[0];
+                  const includedRides = ATTRACTIONS.filter(
+                    (a) =>
+                      activeParks.includes(a.parkId) &&
+                      selectedRides.includes(a.id) &&
+                      !removedAttractions.includes(a.name) &&
+                      (minChildHeight === 0 || a.minHeightInches <= minChildHeight)
+                  );
+
+                  const testWithout = (dropIds: string[]) => {
+                    const nextRides = selectedRides.filter((id) => !dropIds.includes(id));
+                    const nextSingle = selectedSinglePassIds.filter((id) => nextRides.includes(id));
+                    const sim = generateItinerary({
+                      primaryParkId: parkId,
+                      parkHop,
+                      hopParkIds,
+                      arrivalTimeMin,
+                      pace: initialPace,
+                      useLightningLane: useLL,
+                      selectedSinglePassIds: nextSingle,
+                      minChildHeight,
+                      selectedRideIds: nextRides,
+                      selectedRestaurantIds,
+                      weatherForecast,
+                    });
+                    return (
+                      !sim.removedAttractions.includes(targetRemName) &&
+                      sim.removedAttractions.length < removedAttractions.length
+                    );
+                  };
+
+                  type SwapChoice = { label: string; dropIds: string[]; totalWait: number };
+                  const oneForOne: SwapChoice[] = [];
+                  const oneForOneIds = new Set<string>();
+
+                  for (const inc of includedRides) {
+                    if (testWithout([inc.id])) {
+                      oneForOne.push({
+                        label: `Keep ${targetRemName} — Remove ${inc.name}`,
+                        dropIds: [inc.id],
+                        totalWait: useLL ? inc.llWaitMin : inc.standbyWaitMin,
+                      });
+                      oneForOneIds.add(inc.id);
+                    }
+                  }
+
+                  const twoForOne: SwapChoice[] = [];
+                  const remainingForPairs = includedRides.filter((r) => !oneForOneIds.has(r.id));
+                  for (let i = 0; i < remainingForPairs.length; i++) {
+                    for (let j = i + 1; j < remainingForPairs.length; j++) {
+                      const rA = remainingForPairs[i];
+                      const rB = remainingForPairs[j];
+                      if (testWithout([rA.id, rB.id])) {
+                        twoForOne.push({
+                          label: `Keep ${targetRemName} — Remove ${rA.name} & ${rB.name}`,
+                          dropIds: [rA.id, rB.id],
+                          totalWait:
+                            (useLL ? rA.llWaitMin : rA.standbyWaitMin) +
+                            (useLL ? rB.llWaitMin : rB.standbyWaitMin),
+                        });
+                      }
+                    }
+                  }
+
+                  oneForOne.sort((a, b) => a.totalWait - b.totalWait);
+                  twoForOne.sort((a, b) => a.totalWait - b.totalWait);
+                  const swapOptions = [...oneForOne, ...twoForOne].slice(0, 8);
+
+                  return (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        paddingTop: 10,
+                        borderTop: '1px solid #fcd34d',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
                       }}
                     >
-                      <Zap size={14} />
-                      Switch to Lightning Lane
-                    </button>
-                  )}
-                </div>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--brand-navy)' }}>
+                        Choose which attraction(s) to remove so <strong>{targetRemName}</strong> fits in your plan:
+                      </div>
+                      {swapOptions.length > 0 ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {swapOptions.map((opt) => (
+                            <button
+                              key={opt.dropIds.join('+')}
+                              type="button"
+                              className="cta-secondary"
+                              style={{
+                                background: '#fff',
+                                fontSize: '0.77rem',
+                                padding: '6px 10px',
+                                textAlign: 'left',
+                              }}
+                              onClick={() => {
+                                const nextRides = selectedRides.filter(
+                                  (id) => !opt.dropIds.includes(id)
+                                );
+                                const nextSingle = selectedSinglePassIds.filter((id) =>
+                                  nextRides.includes(id)
+                                );
+                                setSelectedRides(nextRides);
+                                setSelectedSinglePassIds(nextSingle);
+                                setShowSwitchRemoved(false);
+                                rebuildPlan({
+                                  selectedRides: nextRides,
+                                  selectedSinglePassIds: nextSingle,
+                                });
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                          No 1- or 2-attraction swap alone frees enough time for {targetRemName}; try switching to Lightning Lane or removing multiple attractions.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })() : (() => {
@@ -1336,7 +1473,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               /* Dynamic Lightning Lane ROI Banner */
               <div
                 className={`verdict-box ${
-                  showUnnecessaryLl || capacity.llRecommended ? 'selective' : 'worth-it'
+                  showUnnecessaryLl || (!useLL && capacity.llRecommended) ? 'selective' : 'worth-it'
                 }`}
                 style={{ marginBottom: 12 }}
               >

@@ -48,6 +48,41 @@ function parseIsoTimeToMin(isoTime: string, baseDateIso: string): number {
   return baseMin;
 }
 
+function getSpecialEventName(
+  parkId: ParkId,
+  dateIso: string,
+  startMin: number,
+  rawDesc?: string
+): string {
+  const desc = (rawDesc ?? '').trim();
+  if (desc && desc.toLowerCase() !== 'special ticketed event') {
+    return desc;
+  }
+  const month = Number(dateIso.split('-')[1] || 1);
+  if (parkId === 'mk') {
+    if (month === 11 || month === 12) return "Mickey's Very Merry Christmas Party";
+    if (month >= 8 && month <= 10) return "Mickey's Not-So-Scary Halloween Party";
+    return 'Disney After Hours at Magic Kingdom';
+  }
+  if (parkId === 'hs') {
+    if ((month === 11 || month === 12) && startMin <= 20 * 60) {
+      return 'Disney Jollywood Nights';
+    }
+    return 'Disney After Hours at Hollywood Studios';
+  }
+  if (parkId === 'epcot') {
+    return 'Disney After Hours at EPCOT';
+  }
+  if (parkId === 'dca') {
+    if (month >= 9 && month <= 10) return 'Oogie Boogie Bash';
+    return 'Disneyland After Dark';
+  }
+  if (parkId === 'dl') {
+    return 'Disneyland After Dark';
+  }
+  return 'Special Ticketed Event';
+}
+
 export async function fetchParkScheduleForDate(
   parkId: ParkId,
   dateIso: string
@@ -100,10 +135,11 @@ export async function fetchParkScheduleForDate(
           e.type === 'TICKETED_EVENT' &&
           (e.description ?? '').toLowerCase().includes('special')
       );
+      const specialStartMin = special ? parseIsoTimeToMin(special.openingTime, dIso) : 0;
       const specialEvent = special
         ? {
-            label: special.description || 'Special Ticketed Event',
-            startMin: parseIsoTimeToMin(special.openingTime, dIso),
+            label: getSpecialEventName(parkId, dIso, specialStartMin, special.description),
+            startMin: specialStartMin,
             endMin: parseIsoTimeToMin(special.closingTime, dIso),
           }
         : null;

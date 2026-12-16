@@ -40,6 +40,7 @@ export interface ItineraryConfig {
   selectedRestaurantIds?: string[];
   weatherForecast?: DayWeatherForecast | null;
   parkSchedules?: Partial<Record<ParkId, DayParkSchedule>>;
+  hasSpecialEventTicket?: boolean;
 }
 
 export interface GeneratedItinerary {
@@ -237,7 +238,13 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
     : [config.primaryParkId];
 
   const parkCloseMin = Math.max(
-    ...activeParks.map((id) => config.parkSchedules?.[id]?.closeMin ?? getParkCloseMin(id))
+    ...activeParks.map((id) => {
+      const sched = config.parkSchedules?.[id];
+      if (config.hasSpecialEventTicket && sched?.specialEvent) {
+        return sched.specialEvent.endMin;
+      }
+      return sched?.closeMin ?? getParkCloseMin(id);
+    })
   );
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const availableMinutes = Math.max(60, effectiveEndMin - config.arrivalTimeMin);
@@ -316,7 +323,13 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
 
   const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
   const parkCloseMin = Math.max(
-    ...activeParks.map((id) => config.parkSchedules?.[id]?.closeMin ?? getParkCloseMin(id))
+    ...activeParks.map((id) => {
+      const sched = config.parkSchedules?.[id];
+      if (config.hasSpecialEventTicket && sched?.specialEvent) {
+        return sched.specialEvent.endMin;
+      }
+      return sched?.closeMin ?? getParkCloseMin(id);
+    })
   );
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const showStartMin = getNighttimeShowMin(finalPark.id);
@@ -525,25 +538,27 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   // If user selected a restaurant for this park but rides finished early (e.g. before 5 PM), still include Dinner!
   if (!dinnerInserted) {
     const fallbackDinner = pickMealRestaurant('dinner', finalPark.id);
-    if (fallbackDinner && cursor + 70 <= showPrepMin) {
-      usedRestaurantIds.add(fallbackDinner.id);
+    if (fallbackDinner) {
       const dur = fallbackDinner.category === 'table' ? 60 : 45;
       const dinnerStart = Math.max(cursor, 17 * 60);
-      rawItems.push({
-        uid: 'meal-dinner',
-        kind: 'meal',
-        title: `Dinner: ${fallbackDinner.name}`,
-        parkId: fallbackDinner.parkId ?? finalPark.id,
-        land: fallbackDinner.location,
-        durationMin: dur,
-        waitMin: 10,
-        indoor: true,
-        strategyTag: 'Break',
-        note: `Your ${fallbackDinner.type} must-have — ${fallbackDinner.note}`,
-        done: false,
-        fixedStartMin: dinnerStart <= showPrepMin - dur - 15 ? dinnerStart : undefined,
-      });
-      cursor = Math.max(cursor, dinnerStart) + dur + 10 + walkBuffer;
+      if (dinnerStart + dur + 10 <= showPrepMin) {
+        usedRestaurantIds.add(fallbackDinner.id);
+        rawItems.push({
+          uid: 'meal-dinner',
+          kind: 'meal',
+          title: `Dinner: ${fallbackDinner.name}`,
+          parkId: fallbackDinner.parkId ?? finalPark.id,
+          land: fallbackDinner.location,
+          durationMin: dur,
+          waitMin: 10,
+          indoor: true,
+          strategyTag: 'Break',
+          note: `Your ${fallbackDinner.type} must-have — ${fallbackDinner.note}`,
+          done: false,
+          fixedStartMin: dinnerStart <= showPrepMin - dur - 15 ? dinnerStart : undefined,
+        });
+        cursor = dinnerStart + dur + 10 + walkBuffer;
+      }
     }
   }
 

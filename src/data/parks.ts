@@ -24,6 +24,7 @@ export interface Attraction {
   durationMin: number;
   thrill: 'family' | 'moderate' | 'thrill';
   tip: string;
+  llTip?: string;
   backupId?: string;
 }
 
@@ -102,7 +103,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 12,
     durationMin: 15,
     thrill: 'moderate',
-    tip: 'Best hit at rope drop or last 15 min before park close.',
+    tip: 'Smooth family coaster in the heart of Fantasyland.',
+    llTip: 'Single Pass saves a long standby wait.',
     backupId: 'mk-peter',
   },
   {
@@ -118,7 +120,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 15,
     durationMin: 20,
     thrill: 'thrill',
-    tip: 'Awesome at night; indoor launch coaster once inside.',
+    tip: 'High-speed indoor launch coaster once inside the canopy.',
+    llTip: 'Single Pass cuts out over an hour of standby.',
     backupId: 'mk-space',
   },
   {
@@ -134,7 +137,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 12,
     durationMin: 18,
     thrill: 'moderate',
-    tip: 'Book early with Lightning Lane Multi Pass; you will get splashed.',
+    tip: 'Musical log flume ride—you will get splashed on the drop.',
+    llTip: 'Book early with Multi Pass.',
     backupId: 'mk-pirates',
   },
   {
@@ -150,7 +154,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 10,
     durationMin: 15,
     thrill: 'thrill',
-    tip: 'Completely indoors—great rain or midday heat escape.',
+    tip: 'Completely indoors—great A/C and rain escape.',
     backupId: 'mk-buzz',
   },
   {
@@ -166,7 +170,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 10,
     durationMin: 12,
     thrill: 'family',
-    tip: 'Low capacity means long waits all day; use LL or rope drop.',
+    tip: 'Low-capacity classic Fantasyland dark ride with an interactive indoor queue.',
+    llTip: 'High-value Multi Pass pick.',
     backupId: 'mk-pooh',
   },
   {
@@ -182,7 +187,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 10,
     durationMin: 18,
     thrill: 'family',
-    tip: 'High capacity; afternoon LL or evening standby moves steadily.',
+    tip: 'High-capacity indoor dark ride; the line moves steadily.',
     backupId: 'mk-philhar',
   },
   {
@@ -198,7 +203,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 10,
     durationMin: 18,
     thrill: 'family',
-    tip: 'Cool indoor boat ride—ideal for 1–4 PM heat or rain.',
+    tip: 'Cool indoor boat ride—great break from heat or rain.',
     backupId: 'mk-tiki',
   },
   {
@@ -214,7 +219,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 12,
     durationMin: 18,
     thrill: 'family',
-    tip: 'Nighttime cruises have a fun, different vibe.',
+    tip: 'Classic skipper-guided outdoor boat tour.',
     backupId: 'mk-pirates',
   },
   {
@@ -230,7 +235,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 8,
     durationMin: 12,
     thrill: 'family',
-    tip: 'Easy same-day LL refill.',
+    tip: 'Interactive indoor laser-target ride for all ages.',
+    llTip: 'Easy same-day Multi Pass refill.',
     backupId: 'mk-peoplemover',
   },
   {
@@ -308,7 +314,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 15,
     durationMin: 20,
     thrill: 'thrill',
-    tip: 'Best ride at EPCOT; Single Pass saves over an hour.',
+    tip: 'Indoor backwards-launch coaster with randomized soundtrack.',
+    llTip: 'Single Pass saves over an hour.',
     backupId: 'ep-mission',
   },
   {
@@ -324,7 +331,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 12,
     durationMin: 15,
     thrill: 'family',
-    tip: 'Top Tier 1 Multi Pass pick or International Gateway rope drop.',
+    tip: 'All-indoor 4D trackless ride in the France pavilion.',
+    llTip: 'Top Tier 1 Multi Pass pick.',
     backupId: 'ep-gran',
   },
   {
@@ -388,7 +396,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 8,
     durationMin: 18,
     thrill: 'family',
-    tip: 'Skip at rope drop—wait drops under 15 min after noon.',
+    tip: 'High-capacity indoor dark ride inside the EPCOT sphere.',
   },
   {
     id: 'ep-land',
@@ -433,7 +441,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 15,
     durationMin: 14,
     thrill: 'family',
-    tip: 'Walk-on indoor boat ride inside the Mexico pyramid.',
+    tip: 'Short-wait indoor boat ride inside the Mexico pyramid.',
   },
 
   // HOLLYWOOD STUDIOS
@@ -450,7 +458,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 15,
     durationMin: 25,
     thrill: 'moderate',
-    tip: 'Prone to brief downtime; Single Pass or last hour of night.',
+    tip: 'Immersive multi-stage indoor attraction; prone to brief downtime.',
+    llTip: 'Single Pass bypasses the longest queue in the park.',
     backupId: 'hs-falcon',
   },
   {
@@ -466,7 +475,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 12,
     durationMin: 15,
     thrill: 'moderate',
-    tip: '#1 Multi Pass priority at Hollywood Studios; zero shade in queue.',
+    tip: 'Outdoor family coaster with minimal shade in the queue.',
+    llTip: '#1 Multi Pass priority at Hollywood Studios.',
     backupId: 'hs-mania',
   },
   {
@@ -482,7 +492,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 12,
     durationMin: 18,
     thrill: 'thrill',
-    tip: 'Completely indoors; great afternoon LL.',
+    tip: 'Completely indoors with randomized drop sequences.',
     backupId: 'hs-mmrr',
   },
   {
@@ -529,7 +539,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 10,
     durationMin: 15,
     thrill: 'family',
-    tip: 'Indoor 4D shooter—great rain swap for Slinky Dog.',
+    tip: 'Indoor 4D arcade shooter for all ages.',
   },
   {
     id: 'hs-frozen',
@@ -544,7 +554,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 15,
     durationMin: 30,
     thrill: 'family',
-    tip: '30-min A/C break with genuinely funny hosts.',
+    tip: '30-min A/C theater break with live hosts.',
   },
 
   // ANIMAL KINGDOM
@@ -561,7 +571,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 15,
     durationMin: 22,
     thrill: 'moderate',
-    tip: 'Rope drop first or buy Single Pass; waits stay high until closing.',
+    tip: '3D banshee flight simulator inside Pandora.',
+    llTip: 'Single Pass saves over an hour of standby.',
     backupId: 'ak-navi',
   },
   {
@@ -577,7 +588,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 12,
     durationMin: 24,
     thrill: 'family',
-    tip: 'Animals are most active in the morning or late afternoon.',
+    tip: 'Open-air safari truck through the Harambe Wildlife Reserve.',
     backupId: 'ak-lion',
   },
   {
@@ -624,7 +635,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 20,
     durationMin: 35,
     thrill: 'family',
-    tip: 'Broadway-caliber indoor show; unbeatable midday break.',
+    tip: 'Broadway-caliber indoor theater show.',
   },
   {
     id: 'ak-nemo',
@@ -657,6 +668,7 @@ export const ATTRACTIONS: Attraction[] = [
     durationMin: 25,
     thrill: 'moderate',
     tip: 'Does not open with Early Entry; closes earlier than park close.',
+    llTip: 'Single Pass bypasses the standby queue.',
     backupId: 'dl-indy',
   },
   {
@@ -672,7 +684,8 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 12,
     durationMin: 16,
     thrill: 'thrill',
-    tip: 'High Multi Pass value; breaks down occasionally (grab anytime pass if it does!).',
+    tip: 'Thrilling indoor temple ride; check status for brief downtime.',
+    llTip: 'High Multi Pass value.',
     backupId: 'dl-pirates',
   },
   {
@@ -766,7 +779,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 8,
     durationMin: 18,
     thrill: 'family',
-    tip: 'Relaxing indoor boat ride; great afternoon breather.',
+    tip: 'Relaxing indoor boat ride for all ages.',
   },
   {
     id: 'dl-buzz',
@@ -781,7 +794,7 @@ export const ATTRACTIONS: Attraction[] = [
     llWaitMin: 8,
     durationMin: 12,
     thrill: 'family',
-    tip: 'Quick indoor filler between big LL return windows.',
+    tip: 'Quick indoor laser-blaster ride in Tomorrowland.',
   },
 
   // DISNEY CALIFORNIA ADVENTURE

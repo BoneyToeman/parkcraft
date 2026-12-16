@@ -554,6 +554,23 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   };
 }
 
+function getContextualRideNote(
+  ride: Attraction,
+  scheduledMin: number,
+  useLL: boolean,
+  isRopeDrop: boolean
+): string {
+  const parts: string[] = [ride.tip];
+  if (useLL && !isRopeDrop && ride.llTip) {
+    parts.push(ride.llTip);
+  } else if (isRopeDrop) {
+    parts.push('Scheduled at rope drop to beat peak waits.');
+  } else if (!useLL && scheduledMin >= 19 * 60) {
+    parts.push('Evening slot takes advantage of lighter late-day standby crowds.');
+  }
+  return parts.join(' ');
+}
+
 export function recalculateTimeline(
   items: Omit<ItineraryItem, 'computedStartMin'>[] | ItineraryItem[],
   startMinute: number,
@@ -573,13 +590,15 @@ export function recalculateTimeline(
 
     const computedStartMin = cursor;
     let updatedWait = item.waitMin;
+    let updatedNote = item.note;
 
-    // Dynamically recompute wait time for the item's new clock time!
+    // Dynamically recompute wait time & contextual note for the item's clock time!
     if (item.kind === 'attraction' && item.attractionId) {
       const ride = ATTRACTIONS.find((a) => a.id === item.attractionId);
       if (ride) {
         const isRopeDrop = item.strategyTag === 'Rope Drop' && delayMinutes === 0 && computedStartMin <= 9 * 60 + 15;
         updatedWait = getTimeOfDayWait(ride, computedStartMin, useLL, isRopeDrop);
+        updatedNote = getContextualRideNote(ride, computedStartMin, useLL, isRopeDrop);
       }
     }
 
@@ -587,6 +606,7 @@ export function recalculateTimeline(
     return {
       ...item,
       waitMin: updatedWait,
+      note: updatedNote,
       computedStartMin,
     };
   });

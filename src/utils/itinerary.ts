@@ -30,6 +30,7 @@ export interface ItineraryConfig {
   parkHop: boolean;
   hopParkIds: ParkId[];
   arrivalTimeMin: number;
+  departureTimeMin?: number;
   pace: PaceStyle;
   useLightningLane: boolean;
   selectedSinglePassIds?: string[];
@@ -234,7 +235,8 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
     : [config.primaryParkId];
 
   const parkCloseMin = Math.max(...activeParks.map(getParkCloseMin));
-  const availableMinutes = Math.max(60, parkCloseMin - config.arrivalTimeMin);
+  const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
+  const availableMinutes = Math.max(60, effectiveEndMin - config.arrivalTimeMin);
 
   const rides = ATTRACTIONS.filter(
     (a) =>
@@ -308,8 +310,11 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
 
   const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
   const parkCloseMin = Math.max(...activeParks.map(getParkCloseMin));
+  const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const showStartMin = getNighttimeShowMin(finalPark.id);
-  const showPrepMin = showStartMin - 25;
+  const includesNightShow =
+    config.arrivalTimeMin <= showStartMin && effectiveEndMin >= showStartMin + 25;
+  const showPrepMin = includesNightShow ? showStartMin - 25 : effectiveEndMin;
 
   const openMin = parseTimeToMin(primaryPark.typicalOpen);
   const isEarlyArrival = config.arrivalTimeMin <= openMin;
@@ -532,7 +537,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
     }
   }
 
-  if (showPrepMin - cursor >= 30) {
+  if (includesNightShow && showPrepMin - cursor >= 30) {
     rawItems.push({
       uid: 'break-evening-buffer',
       kind: 'break',
@@ -548,7 +553,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
     });
   }
 
-  if (config.arrivalTimeMin <= showStartMin) {
+  if (includesNightShow) {
     rawItems.push({
       uid: 'finale-night',
       kind: 'finale',

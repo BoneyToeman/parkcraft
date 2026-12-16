@@ -56,6 +56,7 @@ export interface SavedDayPlan {
   parkHop: boolean;
   hopParkIds: ParkId[];
   arrivalTimeMin: number;
+  departureTimeMin?: number;
   useLL: boolean;
   selectedSinglePassIds?: string[];
   minChildHeight: number;
@@ -100,6 +101,22 @@ function getArrivalOptions(parkId: ParkId): Array<{ min: number; label: string }
   for (let m = openMin + 30; m <= 14 * 60; m += m < 11 * 60 ? 30 : 60) {
     opts.push({ min: m, label: formatMinutes(m) });
   }
+  return opts;
+}
+
+function getDepartureOptions(
+  parkCloseMin: number,
+  arrivalTimeMin: number
+): Array<{ min: number; label: string }> {
+  const opts: Array<{ min: number; label: string }> = [];
+  const startMin = Math.max(arrivalTimeMin + 120, 12 * 60);
+  for (let m = startMin; m <= parkCloseMin - 30; m += 60) {
+    opts.push({ min: m, label: formatMinutes(m) });
+  }
+  opts.push({
+    min: parkCloseMin,
+    label: `${formatMinutes(parkCloseMin)} (Park Close — All Day)`,
+  });
   return opts;
 }
 
@@ -154,6 +171,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const [arrivalTimeMin, setArrivalTimeMin] = useState<number>(
     initialDay0?.arrivalTimeMin ?? 9 * 60
   );
+  const [departureTimeMin, setDepartureTimeMin] = useState<number>(
+    initialDay0?.departureTimeMin ??
+      getParkCloseMin(initialDay0?.primaryParkId ?? (initialResort === 'wdw' ? 'mk' : 'dl'))
+  );
   const [useLL, setUseLL] = useState<boolean>(initialDay0?.useLL ?? false);
   const [selectedSinglePassIds, setSelectedSinglePassIds] = useState<string[]>(
     initialDay0?.selectedSinglePassIds ?? []
@@ -186,6 +207,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         parkHop: initialDay0.parkHop,
         hopParkIds: initialDay0.hopParkIds,
         arrivalTimeMin: initialDay0.arrivalTimeMin,
+        departureTimeMin: initialDay0.departureTimeMin,
         pace: initialPace,
         useLightningLane: initialDay0.useLL,
         selectedSinglePassIds: initialDay0.selectedSinglePassIds ?? [],
@@ -233,6 +255,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           parkHop,
           hopParkIds,
           arrivalTimeMin,
+          departureTimeMin,
           pace: initialPace,
           useLightningLane: useLL,
           selectedSinglePassIds,
@@ -385,6 +408,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       parkHop,
       hopParkIds,
       arrivalTimeMin,
+      departureTimeMin,
       useLL,
       selectedSinglePassIds,
       minChildHeight,
@@ -410,6 +434,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     parkHop,
     hopParkIds,
     arrivalTimeMin,
+    departureTimeMin,
     useLL,
     selectedSinglePassIds,
     minChildHeight,
@@ -436,13 +461,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         parkHop,
         hopParkIds,
         arrivalTimeMin,
+        departureTimeMin,
         pace: initialPace,
         useLightningLane: useLL,
         selectedSinglePassIds,
         minChildHeight,
         selectedRideIds: selectedRides,
       }),
-    [parkId, parkHop, hopParkIds, arrivalTimeMin, initialPace, useLL, selectedSinglePassIds, minChildHeight, selectedRides]
+    [parkId, parkHop, hopParkIds, arrivalTimeMin, departureTimeMin, initialPace, useLL, selectedSinglePassIds, minChildHeight, selectedRides]
   );
 
   const rebuildPlan = (overrides?: {
@@ -450,6 +476,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     parkHop?: boolean;
     hopParkIds?: ParkId[];
     arrivalTimeMin?: number;
+    departureTimeMin?: number;
     useLL?: boolean;
     selectedSinglePassIds?: string[];
     minChildHeight?: number;
@@ -460,6 +487,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     const nextParkHop = overrides?.parkHop ?? parkHop;
     const nextHopIds = overrides?.hopParkIds ?? hopParkIds;
     const nextArrival = overrides?.arrivalTimeMin ?? arrivalTimeMin;
+    const nextDeparture = overrides?.departureTimeMin ?? departureTimeMin;
     const nextLL = overrides?.useLL ?? useLL;
     const nextSinglePass = overrides?.selectedSinglePassIds ?? selectedSinglePassIds;
     const nextHeight = overrides?.minChildHeight ?? minChildHeight;
@@ -475,6 +503,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       parkHop: nextParkHop,
       hopParkIds: nextHopIds,
       arrivalTimeMin: nextArrival,
+      departureTimeMin: nextDeparture,
       pace: initialPace,
       useLightningLane: nextLL,
       selectedSinglePassIds: nextSinglePass,
@@ -505,14 +534,16 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     setResort(r);
     const firstPark: ParkId = r === 'wdw' ? 'mk' : 'dl';
     const nextArr = clampArrivalForPark(firstPark, arrivalTimeMin);
+    const nextClose = getParkCloseMin(firstPark);
     setParkId(firstPark);
     setArrivalTimeMin(nextArr);
+    setDepartureTimeMin(nextClose);
     setParkHop(false);
     setHopParkIds([]);
     setSelectedSinglePassIds([]);
     const defs = DEFAULT_SELECTED[firstPark];
     setSelectedRides(defs);
-    rebuildPlan({ parkId: firstPark, parkHop: false, hopParkIds: [], arrivalTimeMin: nextArr, selectedSinglePassIds: [], selectedRides: defs });
+    rebuildPlan({ parkId: firstPark, parkHop: false, hopParkIds: [], arrivalTimeMin: nextArr, departureTimeMin: nextClose, selectedSinglePassIds: [], selectedRides: defs });
   };
 
   const handleParkChange = (p: ParkId) => {
@@ -521,6 +552,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     setArrivalTimeMin(nextArr);
     const nextHop = hopParkIds.filter((id) => id !== p);
     setHopParkIds(nextHop);
+    const nextActive = parkHop ? [p, ...nextHop] : [p];
+    const nextClose = Math.max(...nextActive.map(getParkCloseMin));
+    const nextDep = departureTimeMin >= parkCloseMin ? nextClose : Math.min(nextClose, departureTimeMin);
+    setDepartureTimeMin(nextDep);
     const defs = [
       ...DEFAULT_SELECTED[p],
       ...nextHop.flatMap((hp) => DEFAULT_SELECTED[hp].slice(0, 3)),
@@ -528,7 +563,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     const nextSingle = selectedSinglePassIds.filter((id) => defs.includes(id));
     setSelectedSinglePassIds(nextSingle);
     setSelectedRides(defs);
-    rebuildPlan({ parkId: p, hopParkIds: nextHop, arrivalTimeMin: nextArr, selectedSinglePassIds: nextSingle, selectedRides: defs });
+    rebuildPlan({ parkId: p, hopParkIds: nextHop, arrivalTimeMin: nextArr, departureTimeMin: nextDep, selectedSinglePassIds: nextSingle, selectedRides: defs });
   };
 
   const toggleHopPark = (hp: ParkId) => {
@@ -627,11 +662,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
     if (saved) {
       const nextSingle = saved.selectedSinglePassIds ?? [];
+      const savedParks = saved.parkHop ? [saved.primaryParkId, ...saved.hopParkIds] : [saved.primaryParkId];
+      const nextDep = saved.departureTimeMin ?? Math.max(...savedParks.map(getParkCloseMin));
       setResort(saved.resort);
       setParkId(saved.primaryParkId);
       setParkHop(saved.parkHop);
       setHopParkIds(saved.hopParkIds);
       setArrivalTimeMin(saved.arrivalTimeMin);
+      setDepartureTimeMin(nextDep);
       setUseLL(saved.useLL);
       setSelectedSinglePassIds(nextSingle);
       setMinChildHeight(saved.minChildHeight);
@@ -641,6 +679,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         parkHop: saved.parkHop,
         hopParkIds: saved.hopParkIds,
         arrivalTimeMin: saved.arrivalTimeMin,
+        departureTimeMin: nextDep,
         pace: initialPace,
         useLightningLane: saved.useLL,
         selectedSinglePassIds: nextSingle,
@@ -656,10 +695,12 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         resort === 'wdw' ? ['mk', 'epcot', 'hs', 'ak'] : ['dl', 'dca'];
       const suggestedPark = defaultOrder[dayIdx % defaultOrder.length];
       const defs = DEFAULT_SELECTED[suggestedPark];
+      const nextClose = getParkCloseMin(suggestedPark);
       setParkId(suggestedPark);
       setParkHop(false);
       setHopParkIds([]);
       setArrivalTimeMin(9 * 60);
+      setDepartureTimeMin(nextClose);
       setUseLL(false);
       setSelectedSinglePassIds([]);
       setSelectedRides(defs);
@@ -668,6 +709,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         parkHop: false,
         hopParkIds: [],
         arrivalTimeMin: 9 * 60,
+        departureTimeMin: nextClose,
         pace: initialPace,
         useLightningLane: false,
         selectedSinglePassIds: [],
@@ -871,11 +913,38 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               value={arrivalTimeMin}
               onChange={(e) => {
                 const nextArr = Number(e.target.value);
+                const nextDep = Math.max(departureTimeMin, nextArr + 120);
+                const clampedDep = Math.min(parkCloseMin, nextDep);
                 setArrivalTimeMin(nextArr);
-                rebuildPlan({ arrivalTimeMin: nextArr });
+                setDepartureTimeMin(clampedDep);
+                rebuildPlan({ arrivalTimeMin: nextArr, departureTimeMin: clampedDep });
               }}
             >
               {getArrivalOptions(parkId).map((opt) => (
+                <option key={opt.min} value={opt.min}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <label
+              className="field-label"
+              htmlFor="departure-time-select"
+              style={{ marginTop: 10 }}
+            >
+              When do you plan to leave?
+            </label>
+            <select
+              id="departure-time-select"
+              className="select-input"
+              value={departureTimeMin}
+              onChange={(e) => {
+                const nextDep = Number(e.target.value);
+                setDepartureTimeMin(nextDep);
+                rebuildPlan({ departureTimeMin: nextDep });
+              }}
+            >
+              {getDepartureOptions(parkCloseMin, arrivalTimeMin).map((opt) => (
                 <option key={opt.min} value={opt.min}>
                   {opt.label}
                 </option>
@@ -1104,6 +1173,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 parkHop,
                 hopParkIds,
                 arrivalTimeMin,
+                departureTimeMin,
                 pace: initialPace,
                 useLightningLane: useLL,
                 selectedSinglePassIds: [...selectedSinglePassIds, spRide.id],
@@ -1124,6 +1194,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       parkHop,
                       hopParkIds,
                       arrivalTimeMin,
+                      departureTimeMin,
                       pace: initialPace,
                       useLightningLane: useLL,
                       selectedSinglePassIds: [...selectedSinglePassIds, spRide.id],
@@ -1145,6 +1216,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   parkHop,
                   hopParkIds,
                   arrivalTimeMin,
+                  departureTimeMin,
                   pace: initialPace,
                   useLightningLane: true,
                   selectedSinglePassIds,
@@ -1335,6 +1407,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       parkHop,
                       hopParkIds,
                       arrivalTimeMin,
+                      departureTimeMin,
                       pace: initialPace,
                       useLightningLane: useLL,
                       selectedSinglePassIds: nextSingle,
@@ -1460,6 +1533,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   parkHop,
                   hopParkIds,
                   arrivalTimeMin,
+                  departureTimeMin,
                   pace: initialPace,
                   useLightningLane: false,
                   selectedSinglePassIds: [],
@@ -1491,6 +1565,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               partySize
             );
             const netSavings = dayLlCost - singlePassCost;
+            const llSavedMin = Math.max(
+              0,
+              capacity.standbyMinutesNeeded - capacity.llMinutesNeeded
+            );
+            const llSavedNote =
+              llSavedMin > 0
+                ? ` (Lightning Lane saves ${formatWaitDuration(llSavedMin)})`
+                : '';
 
             // If Single Passes would cost more than or equal to Lightning Lane, do not recommend switching
             const worthSwitching = !usesSinglePass || netSavings > 0;
@@ -1552,8 +1634,8 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   >
                     {showUnnecessaryLl
                       ? usesSinglePass
-                        ? `Your current plans are expected to work with Standby Only + Single Pass. Use Standby and Single Pass to save ($${netSavings.toFixed(2)}).`
-                        : `Your current plans are expected to work without Lightning Lane. Switch to Standby Only to save ($${dayLlCost.toFixed(2)}).`
+                        ? `Your current plans are expected to work with Standby Only + Single Pass${llSavedNote}. Use Standby and Single Pass to save ($${netSavings.toFixed(2)}).`
+                        : `Your current plans are expected to work without Lightning Lane${llSavedNote}. Switch to Standby Only to save ($${dayLlCost.toFixed(2)}).`
                       : defaultBannerText}
                   </p>
                   {capacity.llRecommended && !useLL && (() => {

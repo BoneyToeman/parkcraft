@@ -333,6 +333,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     parkHop: boolean;
     hopParkIds: string[];
     arrivalTimeMin: number;
+    departureTimeMin?: number;
     useLL: boolean;
     selectedSinglePassIds?: string[];
     minChildHeight: number;
@@ -363,6 +364,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         parkHop: dayPlan.parkHop,
         hopParkIds: (dayPlan.hopParkIds ?? []) as any,
         arrivalTimeMin: dayPlan.arrivalTimeMin ?? 9 * 60,
+        departureTimeMin: dayPlan.departureTimeMin,
         pace,
         useLightningLane: dayPlan.useLL ?? false,
         selectedSinglePassIds: singleIds,

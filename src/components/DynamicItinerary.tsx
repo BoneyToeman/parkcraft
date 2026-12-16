@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ATTRACTIONS, PARKS, type ParkId, type ResortId } from '../data/parks';
 import { HOTELS } from '../data/hotelsAndDining';
+import { getParkHopRoute } from '../data/transit';
 import type { PaceStyle } from '../utils/calculator';
 import {
   analyzeDayCapacity,
@@ -36,9 +37,11 @@ import {
 import {
   formatDistanceToPark,
   getAppleMapsWalkingUrl,
+  getDistanceAndWalk,
   getGoogleMapsWalkingUrl,
   getNearestPark,
   getOsmEmbedUrl,
+  getRankedTransitOptions,
   getTargetNavigationInfo,
   PARK_COORDS,
   type GpsPosition,
@@ -233,33 +236,74 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<{
     uid: string;
+    kind: ItineraryItem['kind'];
     title: string;
     land: string;
     lat: number;
     lon: number;
     note: string;
+    fromParkId?: ParkId;
+    toParkId?: ParkId;
   } | null>(null);
   const [showMapModal, setShowMapModal] = useState<boolean>(false);
   const [arrivedBanner, setArrivedBanner] = useState<string | null>(null);
 
-  const openNavigation = (item: ItineraryItem) => {
+  const getItemCoords = (item: ItineraryItem): { lat: number; lon: number } => {
     const ride = item.attractionId
       ? ATTRACTIONS.find((a) => a.id === item.attractionId)
       : undefined;
     const fallbackCoord = PARK_COORDS[item.parkId ?? parkId];
-    const lat = item.lat ?? ride?.lat ?? fallbackCoord.lat;
-    const lon = item.lon ?? ride?.lon ?? fallbackCoord.lon;
+    return {
+      lat: item.lat ?? ride?.lat ?? fallbackCoord.lat,
+      lon: item.lon ?? ride?.lon ?? fallbackCoord.lon,
+    };
+  };
+
+  const openNavigation = (item: ItineraryItem, itemIdx: number) => {
+    let { lat, lon } = getItemCoords(item);
+    let land = item.land;
+
+    // Infer fromParkId if missing (e.g. from older saved localStorage plans)
+    let inferredFromParkId = item.fromParkId;
+    if (item.kind === 'transit' && !inferredFromParkId) {
+      for (let i = itemIdx - 1; i >= 0; i--) {
+        if (items[i].parkId) {
+          inferredFromParkId = items[i].parkId;
+          break;
+        }
+      }
+      if (!inferredFromParkId) inferredFromParkId = parkId;
+    }
+
+    if (item.kind === 'transit' && inferredFromParkId && item.parkId) {
+      const route = getParkHopRoute(inferredFromParkId, item.parkId);
+      const origin = gpsPos
+        ? { lat: gpsPos.lat, lon: gpsPos.lon }
+        : PARK_COORDS[inferredFromParkId];
+      const ranked = getRankedTransitOptions(origin.lat, origin.lon, [
+        route.recommended,
+        ...route.alternatives,
+      ]);
+      if (ranked.length > 0) {
+        lat = ranked[0].pickupLat;
+        lon = ranked[0].pickupLon;
+        land = `${ranked[0].mode} • ${ranked[0].rangeLabel}`;
+      }
+    }
 
     setArrivedBanner(null);
     setShowMapModal(false);
     setGpsEnabled(true);
     setActiveNav({
       uid: item.uid,
+      kind: item.kind,
       title: item.title,
-      land: item.land,
+      land,
       lat,
       lon,
       note: item.note,
+      fromParkId: inferredFromParkId,
+      toParkId: item.parkId,
     });
   };
 
@@ -1261,6 +1305,63 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 item.computedStartMin,
                 item.indoor
               );
+
+              // Reference origin: live GPS if available, otherwise previous stop or park gate
+              let originCoords: { lat: number; lon: number } = gpsPos
+                ? { lat: gpsPos.lat, lon: gpsPos.lon }
+                : PARK_COORDS[item.fromParkId ?? item.parkId ?? parkId];
+              if (!gpsPos) {
+                for (let prevIdx = idx - 1; prevIdx >= 0; prevIdx--) {
+                  const prevItem = items[prevIdx];
+                  if (prevItem.lat !== undefined && prevItem.lon !== undefined) {
+                    originCoords = { lat: prevItem.lat, lon: prevItem.lon };
+                    break;
+                  }
+                  if (prevItem.attractionId) {
+                    const prevRide = ATTRACTIONS.find((a) => a.id === prevItem.attractionId);
+                    if (prevRide) {
+                      originCoords = { lat: prevRide.lat, lon: prevRide.lon };
+                      break;
+                    }
+                  }
+                }
+              }
+
+              // Infer fromParkId for transit items (including older saved plans)
+              let transitFromParkId = item.fromParkId;
+              if (item.kind === 'transit' && !transitFromParkId) {
+                for (let prevIdx = idx - 1; prevIdx >= 0; prevIdx--) {
+                  if (items[prevIdx].parkId) {
+                    transitFromParkId = items[prevIdx].parkId;
+                    break;
+                  }
+                }
+                if (!transitFromParkId) transitFromParkId = parkId;
+              }
+
+              const rankedTransit =
+                item.kind === 'transit' && transitFromParkId && item.parkId
+                  ? (() => {
+                      const route = getParkHopRoute(transitFromParkId, item.parkId);
+                      return getRankedTransitOptions(originCoords.lat, originCoords.lon, [
+                        route.recommended,
+                        ...route.alternatives,
+                      ]);
+                    })()
+                  : [];
+
+              const targetCoords =
+                item.kind === 'transit' && rankedTransit.length > 0
+                  ? { lat: rankedTransit[0].pickupLat, lon: rankedTransit[0].pickupLon }
+                  : getItemCoords(item);
+
+              const buttonDistInfo = getDistanceAndWalk(
+                originCoords.lat,
+                originCoords.lon,
+                targetCoords.lat,
+                targetCoords.lon
+              );
+
               const navInfo =
                 isNavigating && gpsPos && activeNav
                   ? getTargetNavigationInfo(gpsPos, activeNav.lat, activeNav.lon)
@@ -1361,15 +1462,113 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                                 style={{ verticalAlign: 'text-bottom', marginRight: 5 }}
                               />
                               Head {navInfo.cardinal} ({navInfo.degrees}°) • {navInfo.distanceLabel}{' '}
-                              (~{navInfo.walkMin} min walk)
+                              ({navInfo.walkLabel})
                             </div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
+                            <div
+                              style={{
+                                fontSize: '0.75rem',
+                                color: 'var(--ink-secondary)',
+                                marginTop: 2,
+                              }}
+                            >
                               Live GPS active (±{gpsPos?.accuracyMeters}m) — auto-exits when you
                               arrive
                             </div>
                           </div>
                         ) : (
                           <span>Locating your GPS position for live walking directions…</span>
+                        )}
+
+                        {/* Park Hop: Ranked Transportation Options (Closest to User) */}
+                        {item.kind === 'transit' && rankedTransit.length > 0 && (
+                          <div
+                            style={{
+                              marginTop: 10,
+                              paddingTop: 8,
+                              borderTop: '1px solid #bfdbfe',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 6,
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.04em',
+                                color: 'var(--brand-blue)',
+                              }}
+                            >
+                              Transportation Options (Closest to You)
+                            </div>
+                            {rankedTransit.map((opt, optIdx) => {
+                              const isSelectedOpt =
+                                activeNav &&
+                                Math.abs(activeNav.lat - opt.pickupLat) < 0.0001 &&
+                                Math.abs(activeNav.lon - opt.pickupLon) < 0.0001;
+                              return (
+                                <button
+                                  key={`${opt.mode}-${optIdx}`}
+                                  type="button"
+                                  onClick={() =>
+                                    setActiveNav((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            lat: opt.pickupLat,
+                                            lon: opt.pickupLon,
+                                            land: `${opt.mode} • ${opt.rangeLabel}`,
+                                          }
+                                        : prev
+                                    )
+                                  }
+                                  style={{
+                                    textAlign: 'left',
+                                    padding: '8px 10px',
+                                    borderRadius: 8,
+                                    border: `1px solid ${
+                                      isSelectedOpt ? 'var(--brand-blue)' : '#dbeafe'
+                                    }`,
+                                    background: isSelectedOpt ? '#dbeafe' : '#ffffff',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      gap: 8,
+                                      fontWeight: 700,
+                                      fontSize: '0.82rem',
+                                      color: 'var(--brand-navy)',
+                                    }}
+                                  >
+                                    <span>
+                                      {optIdx === 0 ? 'Closest: ' : ''}
+                                      {opt.mode} • Est. {opt.rangeLabel}
+                                    </span>
+                                    <span
+                                      className="mono"
+                                      style={{ fontSize: '0.76rem', color: 'var(--brand-blue)' }}
+                                    >
+                                      {opt.summaryLabel}
+                                    </span>
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: '0.75rem',
+                                      color: 'var(--ink-secondary)',
+                                      marginTop: 2,
+                                    }}
+                                  >
+                                    Pickup: {opt.pickupLocation}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
                     )}
@@ -1414,20 +1613,38 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           </button>
                         </>
                       ) : (
-                        <button
-                          type="button"
-                          className="icon-btn"
+                        <div
                           style={{
-                            background: 'var(--brand-blue-soft)',
-                            borderColor: '#93c5fd',
-                            color: 'var(--brand-blue)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 2,
                           }}
-                          onClick={() => openNavigation(item)}
-                          title="Get live directions"
                         >
-                          <Navigation size={12} />
-                          Get There
-                        </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{
+                              background: 'var(--brand-blue-soft)',
+                              borderColor: '#93c5fd',
+                              color: 'var(--brand-blue)',
+                            }}
+                            onClick={() => openNavigation(item, idx)}
+                            title="Get live directions"
+                          >
+                            <Navigation size={12} />
+                            Get There
+                          </button>
+                          <span
+                            style={{
+                              fontSize: '0.68rem',
+                              color: 'var(--ink-secondary)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {buttonDistInfo.summaryLabel}
+                          </span>
+                        </div>
                       ))}
                     <button
                       type="button"

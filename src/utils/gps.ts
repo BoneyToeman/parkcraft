@@ -1,4 +1,5 @@
 import { PARKS, type ParkId } from '../data/parks';
+import type { TransitOption } from '../data/transit';
 
 export interface GpsPosition {
   lat: number;
@@ -32,6 +33,70 @@ export function haversineMiles(
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+export function formatDistanceFeetOrMiles(miles: number): string {
+  const feet = Math.round(miles * 5280);
+  if (feet <= 5280) {
+    return `${feet.toLocaleString()} ft`;
+  }
+  return `${miles.toFixed(2)} mi`;
+}
+
+export function getDistanceAndWalk(
+  fromLat: number,
+  fromLon: number,
+  toLat: number,
+  toLon: number
+): {
+  feet: number;
+  miles: number;
+  distanceLabel: string;
+  walkMin: number;
+  walkLabel: string;
+  summaryLabel: string;
+} {
+  const miles = haversineMiles(fromLat, fromLon, toLat, toLon);
+  const feet = Math.round(miles * 5280);
+  const distanceLabel = formatDistanceFeetOrMiles(miles);
+  const walkMin = Math.max(1, Math.round((miles / 3) * 60));
+  const walkLabel = `${walkMin} ${walkMin === 1 ? 'minute' : 'minutes'} walk`;
+  return {
+    feet,
+    miles,
+    distanceLabel,
+    walkMin,
+    walkLabel,
+    summaryLabel: `${distanceLabel} (${walkLabel})`,
+  };
+}
+
+export interface RankedTransitOption extends TransitOption {
+  feet: number;
+  distanceLabel: string;
+  walkMin: number;
+  walkLabel: string;
+  summaryLabel: string;
+}
+
+export function getRankedTransitOptions(
+  fromLat: number,
+  fromLon: number,
+  options: TransitOption[]
+): RankedTransitOption[] {
+  return options
+    .map((opt) => {
+      const dist = getDistanceAndWalk(fromLat, fromLon, opt.pickupLat, opt.pickupLon);
+      return {
+        ...opt,
+        feet: dist.feet,
+        distanceLabel: dist.distanceLabel,
+        walkMin: dist.walkMin,
+        walkLabel: dist.walkLabel,
+        summaryLabel: dist.summaryLabel,
+      };
+    })
+    .sort((a, b) => a.feet - b.feet);
+}
+
 export function getCompassDirection(
   lat1: number,
   lon1: number,
@@ -58,23 +123,22 @@ export function getTargetNavigationInfo(
 ): {
   distanceLabel: string;
   walkMin: number;
+  walkLabel: string;
   cardinal: string | null;
   degrees: number | null;
   arrived: boolean;
 } | null {
   if (!pos) return null;
-  const miles = haversineMiles(pos.lat, pos.lon, targetLat, targetLon);
-  const feet = Math.round(miles * 5280);
-  const walkMin = Math.max(1, Math.round((miles / 3) * 60));
+  const dist = getDistanceAndWalk(pos.lat, pos.lon, targetLat, targetLon);
   const { degrees, cardinal } = getCompassDirection(pos.lat, pos.lon, targetLat, targetLon);
 
-  const distanceLabel = feet < 1000 ? `${feet} ft` : `${miles.toFixed(2)} mi`;
   return {
-    distanceLabel,
-    walkMin,
+    distanceLabel: dist.distanceLabel,
+    walkMin: dist.walkMin,
+    walkLabel: dist.walkLabel,
     cardinal,
     degrees,
-    arrived: feet <= 150,
+    arrived: dist.feet <= 150,
   };
 }
 

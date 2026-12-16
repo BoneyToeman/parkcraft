@@ -9,6 +9,7 @@ export interface ItineraryItem {
   kind: 'attraction' | 'meal' | 'break' | 'transit' | 'finale';
   title: string;
   parkId?: ParkId;
+  fromParkId?: ParkId;
   land: string;
   attractionId?: string;
   lat?: number;
@@ -376,7 +377,10 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
           kind: 'transit',
           title: `Park Hop to ${parkInfo.shortName} (${route.recommended.mode})`,
           parkId: pId,
+          fromParkId,
           land: `${route.recommended.mode} • ${route.recommended.rangeLabel}`,
+          lat: route.recommended.pickupLat,
+          lon: route.recommended.pickupLon,
           durationMin: transitMin,
           waitMin: 0,
           indoor: false,

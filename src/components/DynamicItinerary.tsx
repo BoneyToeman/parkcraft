@@ -20,6 +20,7 @@ import {
   formatWaitDuration,
   generateItinerary,
   getParkCloseMin,
+  parseTimeToMin,
   recalculateTimeline,
   type ItineraryItem,
 } from '../utils/itinerary';
@@ -66,18 +67,21 @@ const DEFAULT_SELECTED: Record<ParkId, string[]> = {
   dca: ['dca-racers', 'dca-guardians', 'dca-incredicoaster', 'dca-web', 'dca-soarin', 'dca-midway'],
 };
 
-const ARRIVAL_OPTIONS = [
-  { min: 7 * 60 + 30, label: '7:30 AM (Early Entry)' },
-  { min: 8 * 60, label: '8:00 AM' },
-  { min: 8 * 60 + 30, label: '8:30 AM' },
-  { min: 9 * 60, label: '9:00 AM (Standard Open)' },
-  { min: 9 * 60 + 30, label: '9:30 AM' },
-  { min: 10 * 60, label: '10:00 AM' },
-  { min: 11 * 60, label: '11:00 AM' },
-  { min: 12 * 60, label: '12:00 PM (Noon)' },
-  { min: 13 * 60, label: '1:00 PM' },
-  { min: 14 * 60, label: '2:00 PM' },
-];
+function getArrivalOptions(parkId: ParkId): Array<{ min: number; label: string }> {
+  const parkInfo = PARKS.find((p) => p.id === parkId)!;
+  const openMin = parseTimeToMin(parkInfo.typicalOpen);
+  const earlyMin = openMin - 30;
+
+  const opts: Array<{ min: number; label: string }> = [
+    { min: earlyMin, label: `${formatMinutes(earlyMin)} (Early Entry — 30m prior)` },
+    { min: openMin, label: `${formatMinutes(openMin)} (Standard Open)` },
+  ];
+
+  for (let m = openMin + 30; m <= 14 * 60; m += m < 11 * 60 ? 30 : 60) {
+    opts.push({ min: m, label: formatMinutes(m) });
+  }
+  return opts;
+}
 
 function getDayDateIso(checkInIso: string, dayOffset: number): string {
   const [y, m, d] = checkInIso.split('-').map(Number);
@@ -310,19 +314,29 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     setRemovedAttractions(generated.removedAttractions);
   };
 
+  const clampArrivalForPark = (p: ParkId, currentArr: number): number => {
+    const opts = getArrivalOptions(p);
+    if (opts.some((o) => o.min === currentArr)) return currentArr;
+    return opts[0].min; // snap to Early Entry if previous time isn't valid (e.g. 7:30 AM -> 8:30 AM)
+  };
+
   const handleResortChange = (r: ResortId) => {
     setResort(r);
     const firstPark: ParkId = r === 'wdw' ? 'mk' : 'dl';
+    const nextArr = clampArrivalForPark(firstPark, arrivalTimeMin);
     setParkId(firstPark);
+    setArrivalTimeMin(nextArr);
     setParkHop(false);
     setHopParkIds([]);
     const defs = DEFAULT_SELECTED[firstPark];
     setSelectedRides(defs);
-    rebuildPlan({ parkId: firstPark, parkHop: false, hopParkIds: [], selectedRides: defs });
+    rebuildPlan({ parkId: firstPark, parkHop: false, hopParkIds: [], arrivalTimeMin: nextArr, selectedRides: defs });
   };
 
   const handleParkChange = (p: ParkId) => {
+    const nextArr = clampArrivalForPark(p, arrivalTimeMin);
     setParkId(p);
+    setArrivalTimeMin(nextArr);
     const nextHop = hopParkIds.filter((id) => id !== p);
     setHopParkIds(nextHop);
     const defs = [
@@ -330,7 +344,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       ...nextHop.flatMap((hp) => DEFAULT_SELECTED[hp].slice(0, 3)),
     ];
     setSelectedRides(defs);
-    rebuildPlan({ parkId: p, hopParkIds: nextHop, selectedRides: defs });
+    rebuildPlan({ parkId: p, hopParkIds: nextHop, arrivalTimeMin: nextArr, selectedRides: defs });
   };
 
   const toggleHopPark = (hp: ParkId) => {
@@ -662,7 +676,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 rebuildPlan({ arrivalTimeMin: nextArr });
               }}
             >
-              {ARRIVAL_OPTIONS.map((opt) => (
+              {getArrivalOptions(parkId).map((opt) => (
                 <option key={opt.min} value={opt.min}>
                   {opt.label}
                 </option>

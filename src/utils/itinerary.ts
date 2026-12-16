@@ -135,37 +135,91 @@ export function getTimeOfDayWait(
   return Math.max(8, Math.round((ride.standbyWaitMin * mult) / 5) * 5);
 }
 
+const ADJACENT_LANDS: Record<string, string[]> = {
+  // Magic Kingdom & Disneyland shared land names merged cleanly
+  Fantasyland: ['Tomorrowland', 'Liberty Square', 'Toontown', 'New Orleans Square'],
+  Tomorrowland: ['Fantasyland', 'Main Hub'],
+  'Liberty Square': ['Fantasyland', 'Frontierland'],
+  Frontierland: ['Liberty Square', 'Adventureland', "Galaxy's Edge"],
+  Adventureland: ['Frontierland', 'Liberty Square', 'New Orleans Square'],
+  // EPCOT
+  'World Discovery': ['World Celebration', 'World Showcase (Mexico)'],
+  'World Celebration': ['World Discovery', 'The Land'],
+  'The Land': ['World Celebration', 'World Showcase (France)'],
+  'World Showcase (France)': ['The Land', 'World Showcase (Norway)'],
+  'World Showcase (Norway)': ['World Showcase (Mexico)', 'World Showcase (France)'],
+  'World Showcase (Mexico)': ['World Discovery', 'World Showcase (Norway)'],
+  // Hollywood Studios & Disneyland Galaxy's Edge
+  "Galaxy's Edge": ['Toy Story Land', 'Frontierland', 'New Orleans Square'],
+  'Toy Story Land': ["Galaxy's Edge", 'Hollywood Blvd'],
+  'Hollywood Blvd': ['Toy Story Land', 'Echo Lake', 'Sunset Blvd'],
+  'Sunset Blvd': ['Hollywood Blvd', 'Echo Lake'],
+  'Echo Lake': ['Hollywood Blvd', 'Sunset Blvd'],
+  // Animal Kingdom
+  Pandora: ['Africa'],
+  Africa: ['Pandora', 'Asia'],
+  Asia: ['Africa', 'DinoLand / Theater'],
+  'DinoLand / Theater': ['Asia'],
+  // Disneyland
+  'New Orleans Square': ['Adventureland', 'Fantasyland', "Galaxy's Edge"],
+  Toontown: ['Fantasyland'],
+  // DCA
+  'Cars Land': ['Avengers Campus', 'Pixar Pier'],
+  'Avengers Campus': ['Cars Land', 'Hollywood Land'],
+  'Pixar Pier': ['Cars Land', 'Grizzly Peak'],
+  'Grizzly Peak': ['Pixar Pier', 'Hollywood Land'],
+  'Hollywood Land': ['Avengers Campus', 'Grizzly Peak'],
+};
+
+function getLandWalkPenalty(fromLand: string | null, toLand: string): number {
+  if (!fromLand) return 0;
+  if (fromLand === toLand) return 0;
+  const neighbors = ADJACENT_LANDS[fromLand] ?? [];
+  if (neighbors.includes(toLand)) return 6;
+  return 16; // Crossing the entire park
+}
+
 /**
- * Smart ride selection by time of day:
- * - Morning (< 11 AM): knock out highest-wait headliners first while queues are lowest
- * - Midday peak (11 AM - 4:30 PM): prioritize indoor / lower-wait attractions to avoid peak sun & 90m lines
- * - Evening (>= 4:30 PM): tackle remaining headliners as standby queues drop
+ * Smart ride selection combining time-of-day waits, weather, and park location:
+ * - Minimizes zig-zagging across the park (+16m penalty for far lands, +6m adjacent, 0m same land)
+ * - Only crosses the park if the distant attraction is a legitimate time saver
  */
 function pickBestNextRide(
   remaining: Attraction[],
   clockMin: number,
   isFirstOfDay: boolean,
   useLL: boolean,
-  weatherForecast?: DayWeatherForecast | null
+  weatherForecast?: DayWeatherForecast | null,
+  prevLand: string | null = null
 ): Attraction {
   const weatherState = isWeatherHarshAtTime(weatherForecast, clockMin);
 
-  const sorted = [...remaining].sort((a, b) => {
-    // When live forecast predicts rain or extreme heat at this hour, guide users to indoor queues/rides first
-    if (weatherState.harsh && a.indoor !== b.indoor) {
-      return a.indoor ? -1 : 1;
+  const scoreRide = (ride: Attraction): number => {
+    const walkPenalty = isFirstOfDay ? 0 : getLandWalkPenalty(prevLand, ride.land);
+    const estWait = getTimeOfDayWait(ride, clockMin, useLL, isFirstOfDay);
+
+    let score = walkPenalty;
+
+    // Weather adaptation: strong preference for indoor queues/rides during rain or extreme heat
+    if (weatherState.harsh) {
+      score += ride.indoor ? -25 : 25;
     }
 
     if (isFirstOfDay || clockMin < 11 * 60) {
-      return a.ropeDropPriority - b.ropeDropPriority;
+      // Morning: knock out top rope-drop priorities, balanced against crossing the park
+      score += ride.ropeDropPriority * 4;
+    } else if (!useLL && clockMin >= 11 * 60 && clockMin < 16 * 60 + 30) {
+      // Midday standby: prefer indoor & shorter waits + nearby lands
+      score += (ride.indoor ? -18 : 14) + estWait * 0.85;
+    } else {
+      // Late afternoon / evening / LL: combine priority & wait time with location proximity
+      score += ride.ropeDropPriority * 2.5 + estWait * 0.5;
     }
-    if (!useLL && clockMin >= 11 * 60 && clockMin < 16 * 60 + 30) {
-      const scoreA = (a.indoor ? -20 : 15) + a.standbyWaitMin;
-      const scoreB = (b.indoor ? -20 : 15) + b.standbyWaitMin;
-      return scoreA - scoreB;
-    }
-    return a.ropeDropPriority - b.ropeDropPriority;
-  });
+
+    return score;
+  };
+
+  const sorted = [...remaining].sort((a, b) => scoreRide(a) - scoreRide(b));
   return sorted[0];
 }
 
@@ -331,6 +385,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       .filter((a) => (config.minChildHeight === 0 ? true : a.minHeightInches <= config.minChildHeight));
 
     let rideIdx = 0;
+    let prevLand: string | null = null;
     while (remaining.length > 0) {
       // Insert Lunch or Dinner if we're in meal windows
       if (!lunchInserted && cursor >= 11 * 60 + 30 && cursor <= 14 * 60 + 30 && cursor + 55 < showPrepMin) {
@@ -387,7 +442,8 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         cursor,
         isRopeDrop,
         config.useLightningLane,
-        config.weatherForecast
+        config.weatherForecast,
+        prevLand
       );
       const removeIdx = remaining.findIndex((r) => r.id === ride.id);
       remaining.splice(removeIdx, 1);
@@ -428,6 +484,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         done: false,
       });
 
+      prevLand = ride.land;
       cursor += blockMin;
       rideIdx++;
     }

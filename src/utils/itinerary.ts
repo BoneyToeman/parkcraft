@@ -381,9 +381,36 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   let lunchInserted = false;
   let dinnerInserted = false;
 
+  // Pre-calculate ride counts per park so Park Hop splits time proportionally instead of Park 1 consuming the entire day
+  const eligibleRidesByPark = activeParks.map((pId) =>
+    ATTRACTIONS.filter((a) => a.parkId === pId)
+      .filter((a) => config.selectedRideIds.includes(a.id))
+      .filter((a) => (config.minChildHeight === 0 ? true : a.minHeightInches <= config.minChildHeight))
+  );
+  const totalTransitMin = activeParks.reduce((sum, pId, idx) => {
+    if (idx === 0) return sum;
+    return sum + getParkHopRoute(activeParks[idx - 1], pId).recommended.estMinutes + walkBuffer;
+  }, 0);
+
   activeParks.forEach((pId, parkIdx) => {
     const parkInfo = PARKS.find((p) => p.id === pId)!;
+    const isLastPark = parkIdx === activeParks.length - 1;
 
+    // Compute cutoff for this park so later parks in a Park Hop still get their fair share of the day
+    let parkCutoffMin = showPrepMin;
+    if (!isLastPark) {
+      const remainingRidesHere = eligibleRidesByPark[parkIdx].length;
+      const remainingRidesLater = eligibleRidesByPark
+        .slice(parkIdx + 1)
+        .reduce((sum, list) => sum + list.length, 0);
+      const remainingWindow = Math.max(0, showPrepMin - cursor - totalTransitMin);
+      if (remainingRidesLater > 0 && remainingRidesHere + remainingRidesLater > 0) {
+        const share = remainingRidesHere / (remainingRidesHere + remainingRidesLater);
+        parkCutoffMin = Math.min(showPrepMin, cursor + Math.round(remainingWindow * share));
+      }
+    }
+
+    let hopUidAdded: string | null = null;
     if (parkIdx > 0) {
       const fromParkId = activeParks[parkIdx - 1];
       const route = getParkHopRoute(fromParkId, pId);
@@ -395,9 +422,10 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
               .join('; ')}.`
           : '';
 
-      if (cursor + transitMin < showPrepMin) {
+      if (cursor + transitMin < parkCutoffMin) {
+        hopUidAdded = `hop-${pId}-${parkIdx}`;
         rawItems.push({
-          uid: `hop-${pId}-${parkIdx}`,
+          uid: hopUidAdded,
           kind: 'transit',
           title: `Park Hop to ${parkInfo.shortName} (${route.recommended.mode})`,
           parkId: pId,
@@ -416,15 +444,14 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       }
     }
 
-    const remaining = ATTRACTIONS.filter((a) => a.parkId === pId)
-      .filter((a) => config.selectedRideIds.includes(a.id))
-      .filter((a) => (config.minChildHeight === 0 ? true : a.minHeightInches <= config.minChildHeight));
+    const remaining = [...eligibleRidesByPark[parkIdx]];
 
     let rideIdx = 0;
+    let itemsAddedInPark = 0;
     let prevLand: string | null = null;
     while (remaining.length > 0) {
       // Insert Lunch or Dinner if we're in meal windows
-      if (!lunchInserted && cursor >= 11 * 60 + 30 && cursor <= 14 * 60 + 30 && cursor + 55 < showPrepMin) {
+      if (!lunchInserted && cursor >= 11 * 60 + 30 && cursor <= 14 * 60 + 30 && cursor + 55 < parkCutoffMin) {
         lunchInserted = true;
         const lunchPick = pickMealRestaurant('lunch', pId);
         if (lunchPick) usedRestaurantIds.add(lunchPick.id);
@@ -444,11 +471,12 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
             : 'Order 20 minutes ahead in the Disney app to skip the counter line.',
           done: false,
         });
+        itemsAddedInPark++;
         cursor += dur + 10 + walkBuffer;
         continue;
       }
 
-      if (!dinnerInserted && cursor >= 17 * 60 && cursor + 55 < showPrepMin) {
+      if (!dinnerInserted && cursor >= 17 * 60 && cursor + 55 < parkCutoffMin) {
         dinnerInserted = true;
         const dinnerPick = pickMealRestaurant('dinner', pId);
         if (dinnerPick) usedRestaurantIds.add(dinnerPick.id);
@@ -468,6 +496,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
             : 'Eat before the nighttime show rush.',
           done: false,
         });
+        itemsAddedInPark++;
         cursor += dur + 10 + walkBuffer;
         continue;
       }
@@ -492,7 +521,7 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       const waitMin = getTimeOfDayWait(ride, cursor, rideUsesLL, isRopeDrop);
       const blockMin = waitMin + ride.durationMin + walkBuffer;
 
-      if (cursor + blockMin > showPrepMin) {
+      if (cursor + blockMin > parkCutoffMin) {
         removedAttractions.push(ride.name);
         continue;
       }
@@ -525,6 +554,15 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       prevLand = ride.land;
       cursor += blockMin;
       rideIdx++;
+      itemsAddedInPark++;
+    }
+
+    // Never leave a dangling "Park Hop to XX" with 0 activities in that park
+    if (hopUidAdded && itemsAddedInPark === 0) {
+      const hopIdx = rawItems.findIndex((it) => it.uid === hopUidAdded);
+      if (hopIdx !== -1) {
+        rawItems.splice(hopIdx, 1);
+      }
     }
   });
 

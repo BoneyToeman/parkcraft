@@ -1152,7 +1152,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                         <>
                           {' '}
                           • Est. wait{' '}
-                          <span className="mono">{formatWaitDuration(item.waitMin)}</span>
+                          <span className="mono">{formatWaitDuration(item.waitMin)}</span> +{' '}
+                          <span className="mono">{formatWaitDuration(item.durationMin)}</span>{' '}
+                          ride/experience
                         </>
                       )}{' '}
                       — {item.note}

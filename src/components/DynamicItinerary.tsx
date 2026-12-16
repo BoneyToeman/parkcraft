@@ -1212,26 +1212,46 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                             ? ' to cut out long standby waits.'
                             : ' will help fit more attractions into your schedule.'}
                         </p>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                           {singlePassOptions.map((spRide) => {
                             const spActive = selectedSinglePassIds.includes(spRide.id);
+                            const spPricePerPerson = getDaySinglePassCost([spRide.id], activeDayIso, 1);
+                            const spSavedMin = Math.max(1, spRide.standbyWaitMin - spRide.llWaitMin);
                             return (
-                              <button
+                              <div
                                 key={spRide.id}
-                                type="button"
-                                className="cta-secondary"
                                 style={{
-                                  padding: '5px 10px',
-                                  fontSize: '0.78rem',
-                                  background: spActive ? 'var(--brand-gold-soft)' : '#fff',
-                                  borderColor: spActive ? 'var(--brand-gold)' : 'var(--border-light)',
-                                  color: spActive ? 'var(--brand-gold)' : 'var(--ink-primary)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  gap: 3,
                                 }}
-                                onClick={() => toggleSinglePass(spRide.id)}
                               >
-                                <Zap size={12} />
-                                {spActive ? `Single Pass ON: ${spRide.name}` : `Single Pass: ${spRide.name}`}
-                              </button>
+                                <button
+                                  type="button"
+                                  className="cta-secondary"
+                                  style={{
+                                    padding: '5px 10px',
+                                    fontSize: '0.78rem',
+                                    background: spActive ? 'var(--brand-gold-soft)' : '#fff',
+                                    borderColor: spActive ? 'var(--brand-gold)' : 'var(--border-light)',
+                                    color: spActive ? 'var(--brand-gold)' : 'var(--ink-primary)',
+                                  }}
+                                  onClick={() => toggleSinglePass(spRide.id)}
+                                >
+                                  <Zap size={12} />
+                                  {spActive ? `Single Pass ON: ${spRide.name}` : `Single Pass: ${spRide.name}`}
+                                </button>
+                                <span
+                                  style={{
+                                    fontSize: '0.7rem',
+                                    color: 'var(--ink-secondary)',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  ${spPricePerPerson.toFixed(2)}/person, saves {formatWaitDuration(spSavedMin)}
+                                </span>
+                              </div>
                             );
                           })}
                         </div>
@@ -1241,22 +1261,51 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       {altSentence}
                     </p>
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {!useLL && (
-                      <button
-                        type="button"
-                        className="cta-secondary"
-                        style={{ background: '#fff', borderColor: 'var(--warning)' }}
-                        onClick={() => {
-                          setUseLL(true);
-                          setShowSwitchRemoved(false);
-                          rebuildPlan({ useLL: true });
-                        }}
-                      >
-                        <Zap size={14} />
-                        Switch to Lightning Lane
-                      </button>
-                    )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {!useLL && (() => {
+                      const llRatePerPerson = getDayLlMultiPassRate(
+                        resort,
+                        activeDayIso,
+                        parkHop && hopParkIds.length > 0
+                      );
+                      const llSavedMin = Math.max(
+                        0,
+                        capacity.standbyMinutesNeeded - capacity.llMinutesNeeded
+                      );
+                      return (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 3,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="cta-secondary"
+                            style={{ background: '#fff', borderColor: 'var(--warning)', width: '100%' }}
+                            onClick={() => {
+                              setUseLL(true);
+                              setShowSwitchRemoved(false);
+                              rebuildPlan({ useLL: true });
+                            }}
+                          >
+                            <Zap size={14} />
+                            Switch to Lightning Lane
+                          </button>
+                          <span
+                            style={{
+                              fontSize: '0.71rem',
+                              color: 'var(--ink-secondary)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            ${llRatePerPerson.toFixed(2)}/person, saves {formatWaitDuration(llSavedMin)}
+                          </span>
+                        </div>
+                      );
+                    })()}
                     <button
                       type="button"
                       className="cta-secondary"
@@ -1507,20 +1556,49 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                         : `Your current plans are expected to work without Lightning Lane. Switch to Standby Only to save ($${dayLlCost.toFixed(2)}).`
                       : defaultBannerText}
                   </p>
-                  {capacity.llRecommended && !useLL && (
-                    <button
-                      type="button"
-                      className="cta-secondary"
-                      style={{ background: '#fff', borderColor: 'var(--warning)' }}
-                      onClick={() => {
-                        setUseLL(true);
-                        rebuildPlan({ useLL: true });
-                      }}
-                    >
-                      <Zap size={14} />
-                      Switch to Lightning Lane
-                    </button>
-                  )}
+                  {capacity.llRecommended && !useLL && (() => {
+                    const llRatePerPerson = getDayLlMultiPassRate(
+                      resort,
+                      activeDayIso,
+                      parkHop && hopParkIds.length > 0
+                    );
+                    const llSavedMin = Math.max(
+                      0,
+                      capacity.standbyMinutesNeeded - capacity.llMinutesNeeded
+                    );
+                    return (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 3,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="cta-secondary"
+                          style={{ background: '#fff', borderColor: 'var(--warning)' }}
+                          onClick={() => {
+                            setUseLL(true);
+                            rebuildPlan({ useLL: true });
+                          }}
+                        >
+                          <Zap size={14} />
+                          Switch to Lightning Lane
+                        </button>
+                        <span
+                          style={{
+                            fontSize: '0.71rem',
+                            color: 'var(--ink-secondary)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          ${llRatePerPerson.toFixed(2)}/person, saves {formatWaitDuration(llSavedMin)}
+                        </span>
+                      </div>
+                    );
+                  })()}
                   {showUnnecessaryLl && (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <button

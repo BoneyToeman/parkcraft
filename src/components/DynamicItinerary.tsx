@@ -280,12 +280,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    const parksToFetch = parkHop
+    const parksForResort = PARKS.filter((p) => p.resort === resort).map((p) => p.id);
+    const activeSet = parkHop
       ? [parkId, ...hopParkIds.filter((id) => id !== parkId)]
       : [parkId];
 
     Promise.all(
-      parksToFetch.map(async (pId) => [pId, await fetchParkScheduleForDate(pId, activeDayIso)] as const)
+      parksForResort.map(async (pId) => [pId, await fetchParkScheduleForDate(pId, activeDayIso)] as const)
     ).then((entries) => {
       if (cancelled) return;
       const nextSchedules: Partial<Record<ParkId, DayParkSchedule>> = {};
@@ -294,7 +295,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       }
       setParkSchedules(nextSchedules);
 
-      const anySpecial = parksToFetch.some((id) => Boolean(nextSchedules[id]?.specialEvent));
+      const anySpecial = activeSet.some((id) => Boolean(nextSchedules[id]?.specialEvent));
       const nextSpecialActive = anySpecial ? hasSpecialEventTicket : false;
       if (!anySpecial && hasSpecialEventTicket) {
         setHasSpecialEventTicket(false);
@@ -306,7 +307,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         HOTELS.find((h) => h.resort === resort);
       const hotelExt = Boolean(activeHotel?.extendedEvening);
 
-      const finalParkId = parksToFetch[parksToFetch.length - 1];
+      const finalParkId = activeSet[activeSet.length - 1];
       const finalSched = nextSchedules[finalParkId];
       const liveClose =
         nextSpecialActive && finalSched?.specialEvent
@@ -330,7 +331,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parkId, parkHop, hopParkIds, activeDayIso]);
+  }, [resort, parkId, parkHop, hopParkIds, activeDayIso]);
 
   // Regenerate itinerary whenever live weather or live Disney park schedules update
   useEffect(() => {
@@ -1096,27 +1097,6 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 </option>
               ))}
             </select>
-            {parkSchedules[parkId] && (
-              <div
-                style={{
-                  fontSize: '0.75rem',
-                  marginTop: 6,
-                  color:
-                    parkSchedules[parkId]!.isEarlyClose && !hasSpecialEventTicket
-                      ? 'var(--warning)'
-                      : 'var(--brand-navy)',
-                  fontWeight: 600,
-                }}
-              >
-                Official Disney Hours ({activeDayIso}):{' '}
-                {formatMinutes(parkSchedules[parkId]!.openMin)} –{' '}
-                {formatMinutes(parkSchedules[parkId]!.closeMin)}
-                {parkSchedules[parkId]!.specialEvent && !hasSpecialEventTicket ? ' (Early Close)' : ''}
-                {parkSchedules[parkId]!.specialEvent && hasSpecialEventTicket
-                  ? ` + ${parkSchedules[parkId]!.specialEvent!.label} until ${formatMinutes(parkSchedules[parkId]!.specialEvent!.endMin)}`
-                  : ''}
-              </div>
-            )}
             {(() => {
               const activeHotelId = hotelByNight?.[activeDayIndex] ?? hotelId;
               const activeHotel =
@@ -1150,11 +1130,21 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               value={parkId}
               onChange={(e) => handleParkChange(e.target.value as ParkId)}
             >
-              {resortParks.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
+              {resortParks.map((p) => {
+                const sched = parkSchedules[p.id];
+                const openMin = sched?.openMin ?? parseTimeToMin(p.typicalOpen);
+                const closeMin =
+                  hasSpecialEventTicket && sched?.specialEvent
+                    ? sched.specialEvent.endMin
+                    : hasExtendedEvening && sched?.extendedEvening
+                      ? sched.extendedEvening.endMin
+                      : sched?.closeMin ?? getParkCloseMin(p.id);
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({formatMinutes(openMin)} – {formatMinutes(closeMin)})
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -1246,6 +1236,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   .filter((p) => p.id !== parkId)
                   .map((p) => {
                     const checked = hopParkIds.includes(p.id);
+                    const sched = parkSchedules[p.id];
+                    const openMin = sched?.openMin ?? parseTimeToMin(p.typicalOpen);
+                    const closeMin =
+                      hasSpecialEventTicket && sched?.specialEvent
+                        ? sched.specialEvent.endMin
+                        : hasExtendedEvening && sched?.extendedEvening
+                          ? sched.extendedEvening.endMin
+                          : sched?.closeMin ?? getParkCloseMin(p.id);
                     return (
                       <label
                         key={p.id}
@@ -1263,7 +1261,12 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           checked={checked}
                           onChange={() => toggleHopPark(p.id)}
                         />
-                        {p.name}
+                        <span>
+                          {p.name}{' '}
+                          <span style={{ fontWeight: 500, fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                            ({formatMinutes(openMin)} – {formatMinutes(closeMin)})
+                          </span>
+                        </span>
                       </label>
                     );
                   })}
@@ -2206,7 +2209,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   </div>
                 )}
 
-                {sched.extendedEvening && (
+                {hasExtendedEvening && sched.extendedEvening && (
                   <div
                     className="verdict-box worth-it no-print"
                     style={{ marginBottom: 12 }}

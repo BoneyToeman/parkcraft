@@ -1,4 +1,4 @@
-import type { ResortId } from './parks';
+import type { ParkId, ResortId } from './parks';
 
 export interface HotelOption {
   id: string;
@@ -13,6 +13,7 @@ export interface HotelOption {
 export interface RestaurantOption {
   id: string;
   resort: ResortId;
+  parkId?: ParkId;
   name: string;
   location: string;
   category: 'quick' | 'table';
@@ -188,6 +189,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-caseys',
     resort: 'wdw',
+    parkId: 'mk',
     name: "Casey's Corner",
     location: 'Magic Kingdom',
     category: 'quick',
@@ -201,6 +203,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-columbia',
     resort: 'wdw',
+    parkId: 'mk',
     name: 'Columbia Harbour House',
     location: 'Magic Kingdom',
     category: 'quick',
@@ -214,6 +217,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-pecos',
     resort: 'wdw',
+    parkId: 'mk',
     name: 'Pecos Bill Tall Tale Inn',
     location: 'Magic Kingdom',
     category: 'quick',
@@ -227,6 +231,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-connections',
     resort: 'wdw',
+    parkId: 'epcot',
     name: 'Connections Eatery',
     location: 'EPCOT',
     category: 'quick',
@@ -240,6 +245,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-regal',
     resort: 'wdw',
+    parkId: 'epcot',
     name: 'Regal Eagle Smokehouse',
     location: 'EPCOT (America)',
     category: 'quick',
@@ -253,6 +259,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-woody',
     resort: 'wdw',
+    parkId: 'hs',
     name: "Woody's Lunch Box",
     location: 'Hollywood Studios',
     category: 'quick',
@@ -266,6 +273,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-docking',
     resort: 'wdw',
+    parkId: 'hs',
     name: 'Docking Bay 7 Food and Cargo',
     location: 'Hollywood Studios',
     category: 'quick',
@@ -279,6 +287,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-satuli',
     resort: 'wdw',
+    parkId: 'ak',
     name: "Satu'li Canteen",
     location: 'Animal Kingdom (Pandora)',
     category: 'quick',
@@ -292,6 +301,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-qs-flame',
     resort: 'wdw',
+    parkId: 'ak',
     name: 'Flame Tree Barbecue',
     location: 'Animal Kingdom',
     category: 'quick',
@@ -307,6 +317,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-qs-jolly',
     resort: 'dlr',
+    parkId: 'dl',
     name: 'Jolly Holiday Bakery Cafe',
     location: 'Disneyland Park',
     category: 'quick',
@@ -320,6 +331,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-qs-bengal',
     resort: 'dlr',
+    parkId: 'dl',
     name: 'Bengal Barbecue',
     location: 'Disneyland Park',
     category: 'quick',
@@ -333,6 +345,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-qs-docking',
     resort: 'dlr',
+    parkId: 'dl',
     name: 'Docking Bay 7 Food and Cargo',
     location: "Disneyland (Galaxy's Edge)",
     category: 'quick',
@@ -346,6 +359,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-qs-pym',
     resort: 'dlr',
+    parkId: 'dca',
     name: 'Pym Test Kitchen',
     location: 'California Adventure',
     category: 'quick',
@@ -359,6 +373,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-qs-cozy',
     resort: 'dlr',
+    parkId: 'dca',
     name: 'Cozy Cone Motel / Flo’s V8 Cafe',
     location: 'California Adventure (Cars Land)',
     category: 'quick',
@@ -374,6 +389,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-crt',
     resort: 'wdw',
+    parkId: 'mk',
     name: "Cinderella's Royal Table",
     location: 'Magic Kingdom',
     category: 'table',
@@ -387,6 +403,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-bog',
     resort: 'wdw',
+    parkId: 'mk',
     name: 'Be Our Guest Restaurant',
     location: 'Magic Kingdom',
     category: 'table',
@@ -400,6 +417,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-crystal',
     resort: 'wdw',
+    parkId: 'mk',
     name: 'The Crystal Palace (Pooh & Friends)',
     location: 'Magic Kingdom',
     category: 'table',
@@ -413,6 +431,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-space220',
     resort: 'wdw',
+    parkId: 'epcot',
     name: 'Space 220 Restaurant',
     location: 'EPCOT',
     category: 'table',
@@ -426,6 +445,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-akershus',
     resort: 'wdw',
+    parkId: 'epcot',
     name: 'Akershus Royal Banquet Hall (Princesses)',
     location: 'EPCOT',
     category: 'table',
@@ -439,6 +459,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-lecellier',
     resort: 'wdw',
+    parkId: 'epcot',
     name: 'Le Cellier Steakhouse',
     location: 'EPCOT',
     category: 'table',
@@ -452,6 +473,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-scifi',
     resort: 'wdw',
+    parkId: 'hs',
     name: 'Sci-Fi Dine-In Theater',
     location: 'Hollywood Studios',
     category: 'table',
@@ -465,6 +487,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-hollywood-vine',
     resort: 'wdw',
+    parkId: 'hs',
     name: 'Hollywood & Vine (Minnie Seasonal Dine)',
     location: 'Hollywood Studios',
     category: 'table',
@@ -478,6 +501,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'wdw-tusker',
     resort: 'wdw',
+    parkId: 'ak',
     name: 'Tusker House Restaurant',
     location: 'Animal Kingdom',
     category: 'table',
@@ -545,6 +569,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-blue-bayou',
     resort: 'dlr',
+    parkId: 'dl',
     name: 'Blue Bayou Restaurant',
     location: 'Disneyland Park',
     category: 'table',
@@ -558,6 +583,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-plaza-inn',
     resort: 'dlr',
+    parkId: 'dl',
     name: 'Plaza Inn (Minnie & Friends Breakfast)',
     location: 'Disneyland Park',
     category: 'table',
@@ -571,6 +597,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-lamplight',
     resort: 'dlr',
+    parkId: 'dca',
     name: 'Lamplight Lounge',
     location: 'California Adventure',
     category: 'table',
@@ -584,6 +611,7 @@ export const RESTAURANTS: RestaurantOption[] = [
   {
     id: 'dlr-carthay',
     resort: 'dlr',
+    parkId: 'dca',
     name: 'Carthay Circle Restaurant',
     location: 'California Adventure',
     category: 'table',

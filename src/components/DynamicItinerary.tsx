@@ -48,6 +48,7 @@ interface DynamicItineraryProps {
   initialPace: PaceStyle;
   checkInDate: string;
   parkDays: number;
+  selectedRestaurantIds: string[];
   onParkDaysChange: (days: number) => void;
   isPro: boolean;
   onRequestUnlock: () => void;
@@ -101,6 +102,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   initialPace,
   checkInDate,
   parkDays,
+  selectedRestaurantIds,
   onParkDaysChange,
   isPro,
   onRequestUnlock,
@@ -136,10 +138,17 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
   const initialGenerated = useMemo(() => {
     if (initialDay0) {
-      return {
-        items: initialDay0.items,
-        removedAttractions: initialDay0.removedAttractions ?? [],
-      };
+      return generateItinerary({
+        primaryParkId: initialDay0.primaryParkId,
+        parkHop: initialDay0.parkHop,
+        hopParkIds: initialDay0.hopParkIds,
+        arrivalTimeMin: initialDay0.arrivalTimeMin,
+        pace: initialPace,
+        useLightningLane: initialDay0.useLL,
+        minChildHeight: initialDay0.minChildHeight,
+        selectedRideIds: initialDay0.selectedRides,
+        selectedRestaurantIds,
+      });
     }
     return generateItinerary({
       primaryParkId: initialResort === 'wdw' ? 'mk' : 'dl',
@@ -150,6 +159,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       useLightningLane: false,
       minChildHeight: 0,
       selectedRideIds: DEFAULT_SELECTED[initialResort === 'wdw' ? 'mk' : 'dl'],
+      selectedRestaurantIds,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -270,6 +280,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       useLightningLane: nextLL,
       minChildHeight: nextHeight,
       selectedRideIds: nextRides,
+      selectedRestaurantIds,
     });
     setItems(generated.items);
     setRemovedAttractions(generated.removedAttractions);
@@ -391,8 +402,19 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       setUseLL(saved.useLL);
       setMinChildHeight(saved.minChildHeight);
       setSelectedRides(saved.selectedRides);
-      setItems(saved.items);
-      setRemovedAttractions(saved.removedAttractions ?? []);
+      const generated = generateItinerary({
+        primaryParkId: saved.primaryParkId,
+        parkHop: saved.parkHop,
+        hopParkIds: saved.hopParkIds,
+        arrivalTimeMin: saved.arrivalTimeMin,
+        pace: initialPace,
+        useLightningLane: saved.useLL,
+        minChildHeight: saved.minChildHeight,
+        selectedRideIds: saved.selectedRides,
+        selectedRestaurantIds,
+      });
+      setItems(generated.items);
+      setRemovedAttractions(generated.removedAttractions);
     } else {
       // Create a fresh default for this day (rotating suggested parks for convenience)
       const defaultOrder: ParkId[] =
@@ -414,6 +436,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         useLightningLane: false,
         minChildHeight,
         selectedRideIds: defs,
+        selectedRestaurantIds,
       });
       setItems(generated.items);
       setRemovedAttractions(generated.removedAttractions);

@@ -670,49 +670,6 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               </div>
             )}
 
-            {inputs.resort === 'wdw' && results.diningPlanOptions.length > 0 && (
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.8)',
-                  border: '1px solid var(--border-light)',
-                  borderRadius: 8,
-                  padding: '8px 10px',
-                  marginBottom: 8,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 5,
-                  fontSize: '0.78rem',
-                }}
-              >
-                <div style={{ fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase', fontSize: '0.7rem' }}>
-                  All 3 Disney Dining Plans ({results.nights} nights)
-                </div>
-                {results.diningPlanOptions.map((opt) => (
-                  <div
-                    key={opt.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 8,
-                      fontWeight: results.recommendedDiningName === opt.name ? 700 : 500,
-                    }}
-                  >
-                    <span>
-                      {opt.name}{' '}
-                      <span style={{ color: opt.fitsCredits ? 'var(--success)' : 'var(--danger)', fontSize: '0.72rem' }}>
-                        ({opt.fitsCredits ? 'Fits credits' : 'Exceeds credits'})
-                      </span>
-                    </span>
-                    <span className="mono">
-                      ${opt.packageCost.toLocaleString()} pkg
-                      {opt.extraCashCost > 0 ? ` → $${opt.effectiveTotal.toLocaleString()} total` : ''}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
             <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
               Table Service: <span className="mono">${results.tableServiceCashCost.toLocaleString()}</span> •
               Quick Service: <span className="mono">${results.quickServiceCashCost.toLocaleString()}</span> •

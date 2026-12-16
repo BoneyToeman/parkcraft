@@ -1,4 +1,5 @@
 import { ATTRACTIONS, PARKS, type Attraction, type ParkId } from '../data/parks';
+import { RESTAURANTS, type RestaurantOption } from '../data/hotelsAndDining';
 import type { PaceStyle } from './calculator';
 
 export interface ItineraryItem {
@@ -28,6 +29,7 @@ export interface ItineraryConfig {
   useLightningLane: boolean;
   minChildHeight: number;
   selectedRideIds: string[];
+  selectedRestaurantIds?: string[];
 }
 
 export interface GeneratedItinerary {
@@ -249,6 +251,44 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   const rawItems: Omit<ItineraryItem, 'computedStartMin'>[] = [];
   const removedAttractions: string[] = [];
 
+  const selectedRestIds = config.selectedRestaurantIds ?? [];
+  const selectedParkRestaurants = RESTAURANTS.filter(
+    (r) => selectedRestIds.includes(r.id) && r.parkId && activeParks.includes(r.parkId)
+  );
+  const usedRestaurantIds = new Set<string>();
+
+  const pickMealRestaurant = (
+    mealType: 'lunch' | 'dinner',
+    currentParkId: ParkId
+  ): RestaurantOption | undefined => {
+    const unused = selectedParkRestaurants.filter((r) => !usedRestaurantIds.has(r.id));
+    if (mealType === 'lunch') {
+      const qs =
+        unused.find((r) => r.category === 'quick' && r.parkId === currentParkId) ??
+        unused.find((r) => r.category === 'quick');
+      if (qs) return qs;
+      // If they picked multiple table-service spots for the day and no QS, use one for lunch
+      const tsCount = unused.filter((r) => r.category === 'table').length;
+      if (tsCount >= 2) {
+        return (
+          unused.find((r) => r.category === 'table' && r.parkId === currentParkId) ??
+          unused.find((r) => r.category === 'table')
+        );
+      }
+      return undefined;
+    } else {
+      // Dinner prefers Table Service / Character Dining first, then unused Quick Service
+      const ts =
+        unused.find((r) => r.category === 'table' && r.parkId === currentParkId) ??
+        unused.find((r) => r.category === 'table');
+      if (ts) return ts;
+      return (
+        unused.find((r) => r.category === 'quick' && r.parkId === currentParkId) ??
+        unused.find((r) => r.category === 'quick')
+      );
+    }
+  };
+
   let cursor = config.arrivalTimeMin;
   let lunchInserted = false;
   let dinnerInserted = false;
@@ -288,39 +328,49 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       // Insert Lunch or Dinner if we're in meal windows
       if (!lunchInserted && cursor >= 11 * 60 + 30 && cursor <= 14 * 60 + 30 && cursor + 55 < showPrepMin) {
         lunchInserted = true;
+        const lunchPick = pickMealRestaurant('lunch', pId);
+        if (lunchPick) usedRestaurantIds.add(lunchPick.id);
+        const dur = lunchPick?.category === 'table' ? 60 : 45;
         rawItems.push({
           uid: 'meal-lunch',
           kind: 'meal',
-          title: 'Lunch Break + Mobile Order',
+          title: lunchPick ? `Lunch: ${lunchPick.name}` : 'Lunch Break + Mobile Order',
           parkId: pId,
-          land: parkInfo.shortName,
-          durationMin: 45,
+          land: lunchPick ? lunchPick.location : parkInfo.shortName,
+          durationMin: dur,
           waitMin: 10,
           indoor: true,
           strategyTag: 'Break',
-          note: 'Order 20 minutes ahead in the Disney app to skip the counter line.',
+          note: lunchPick
+            ? `Your ${lunchPick.type} must-have — ${lunchPick.note}`
+            : 'Order 20 minutes ahead in the Disney app to skip the counter line.',
           done: false,
         });
-        cursor += 55 + walkBuffer;
+        cursor += dur + 10 + walkBuffer;
         continue;
       }
 
       if (!dinnerInserted && cursor >= 17 * 60 && cursor + 55 < showPrepMin) {
         dinnerInserted = true;
+        const dinnerPick = pickMealRestaurant('dinner', pId);
+        if (dinnerPick) usedRestaurantIds.add(dinnerPick.id);
+        const dur = dinnerPick?.category === 'table' ? 60 : 45;
         rawItems.push({
           uid: 'meal-dinner',
           kind: 'meal',
-          title: 'Dinner & Evening Reset',
+          title: dinnerPick ? `Dinner: ${dinnerPick.name}` : 'Dinner & Evening Reset',
           parkId: pId,
-          land: parkInfo.shortName,
-          durationMin: 45,
+          land: dinnerPick ? dinnerPick.location : parkInfo.shortName,
+          durationMin: dur,
           waitMin: 10,
           indoor: true,
           strategyTag: 'Break',
-          note: 'Eat before the nighttime show rush.',
+          note: dinnerPick
+            ? `Your ${dinnerPick.type} must-have — ${dinnerPick.note}`
+            : 'Eat before the nighttime show rush.',
           done: false,
         });
-        cursor += 55 + walkBuffer;
+        cursor += dur + 10 + walkBuffer;
         continue;
       }
 
@@ -369,6 +419,31 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       rideIdx++;
     }
   });
+
+  // If user selected a restaurant for this park but rides finished early (e.g. before 5 PM), still include Dinner!
+  if (!dinnerInserted) {
+    const fallbackDinner = pickMealRestaurant('dinner', finalPark.id);
+    if (fallbackDinner && cursor + 70 <= showPrepMin) {
+      usedRestaurantIds.add(fallbackDinner.id);
+      const dur = fallbackDinner.category === 'table' ? 60 : 45;
+      const dinnerStart = Math.max(cursor, 17 * 60);
+      rawItems.push({
+        uid: 'meal-dinner',
+        kind: 'meal',
+        title: `Dinner: ${fallbackDinner.name}`,
+        parkId: fallbackDinner.parkId ?? finalPark.id,
+        land: fallbackDinner.location,
+        durationMin: dur,
+        waitMin: 10,
+        indoor: true,
+        strategyTag: 'Break',
+        note: `Your ${fallbackDinner.type} must-have — ${fallbackDinner.note}`,
+        done: false,
+        fixedStartMin: dinnerStart <= showPrepMin - dur - 15 ? dinnerStart : undefined,
+      });
+      cursor = Math.max(cursor, dinnerStart) + dur + 10 + walkBuffer;
+    }
+  }
 
   if (showPrepMin - cursor >= 30) {
     rawItems.push({

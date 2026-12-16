@@ -118,6 +118,15 @@ export function getSinglePassRidePrice(rideId: string, tier: DateDemandTier): nu
   return tier === 'peak' ? 22 : tier === 'value' ? 17 : 19;
 }
 
+export function getDaySinglePassCost(
+  rideIds: string[],
+  dateIso: string,
+  partySize: number
+): number {
+  const tier = getDateDemandTier(parseLocalDate(dateIso));
+  return rideIds.reduce((sum, id) => sum + getSinglePassRidePrice(id, tier) * partySize, 0);
+}
+
 export function getDayLlMultiPassRate(
   resort: ResortId,
   dateIso: string,

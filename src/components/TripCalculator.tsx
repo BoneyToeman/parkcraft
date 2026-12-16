@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -25,6 +25,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
   onChange,
   onLaunchBuilder,
 }) => {
+  const checkOutRef = useRef<HTMLInputElement>(null);
   const [showSplitStay, setShowSplitStay] = useState<boolean>(
     () => Boolean(inputs.hotelByNight && Object.keys(inputs.hotelByNight).length > 0)
   );
@@ -270,6 +271,17 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                       checkOutDate: nextOut,
                       parkDays: syncedParkDays,
                     });
+                    requestAnimationFrame(() => {
+                      const el = checkOutRef.current;
+                      if (el) {
+                        el.focus();
+                        try {
+                          (el as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                        } catch {
+                          // ignore browsers that block programmatic showPicker
+                        }
+                      }
+                    });
                   }}
                 />
               </div>
@@ -285,6 +297,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                   Check-Out
                 </span>
                 <input
+                  ref={checkOutRef}
                   type="date"
                   className="text-input"
                   min={inputs.checkInDate}

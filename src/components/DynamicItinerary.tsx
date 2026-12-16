@@ -19,7 +19,7 @@ import { ATTRACTIONS, PARKS, type ParkId, type ResortId } from '../data/parks';
 import { HOTELS } from '../data/hotelsAndDining';
 import { getParkHopRoute } from '../data/transit';
 import { getInParkDirections } from '../data/inParkDirections';
-import { getDayLlMultiPassRate, type PaceStyle } from '../utils/calculator';
+import { getDayLlMultiPassRate, getDaySinglePassCost, type PaceStyle } from '../utils/calculator';
 import {
   analyzeDayCapacity,
   formatMinutes,
@@ -1086,6 +1086,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         <div>
           {/* Our Recommendations (replaces Day Capacity & LL Check when selections exceed available time) */}
           {removedAttractions.length > 0 ? (() => {
+            const parkOpenMin = parseTimeToMin(
+              PARKS.find((p) => p.id === parkId)!.typicalOpen
+            );
+            const canArriveEarlier = arrivalTimeMin > parkOpenMin;
             const singlePassOptions = ATTRACTIONS.filter(
               (a) =>
                 activeParks.includes(a.parkId) &&
@@ -1111,6 +1115,15 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             const llFitsMore = llSim
               ? llSim.removedAttractions.length < removedAttractions.length
               : false;
+
+            const altActions: string[] = [];
+            if (canArriveEarlier) altActions.push('arriving earlier');
+            if (!useLL) altActions.push('switching to Lightning Lane');
+            altActions.push('removing an attraction');
+            const altSentence =
+              altActions.length === 1
+                ? `You can also try ${altActions[0]}.`
+                : `You can also try ${altActions.slice(0, -1).join(', ')}, or ${altActions[altActions.length - 1]}.`;
 
             return (
               <div
@@ -1177,7 +1190,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       </div>
                     )}
                     <p style={{ margin: 0, fontSize: '0.81rem', color: 'var(--ink-secondary)' }}>
-                      You can also try arriving earlier{!useLL ? ', switching to Lightning Lane,' : ''} or removing an attraction.
+                      {altSentence}
                     </p>
                   </div>
                   {!useLL && (
@@ -1200,13 +1213,56 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           })() : (() => {
             const currentChanges = planChangeCounts[activeDayIndex] ?? 0;
             const dismissedAt = dismissedLlAtCount[activeDayIndex];
-            const showUnnecessaryLl =
-              useLL &&
-              !capacity.llRecommended &&
-              (dismissedAt === undefined || currentChanges - dismissedAt >= 3);
+            const notDismissed =
+              dismissedAt === undefined || currentChanges - dismissedAt >= 3;
+
             const dayLlCost =
               getDayLlMultiPassRate(resort, activeDayIso, parkHop && hopParkIds.length > 0) *
               partySize;
+
+            // Check if Standby needs Single Pass(es) or already has Single Pass(es) enabled
+            const standbyNoSp = useLL && !capacity.llRecommended
+              ? generateItinerary({
+                  primaryParkId: parkId,
+                  parkHop,
+                  hopParkIds,
+                  arrivalTimeMin,
+                  pace: initialPace,
+                  useLightningLane: false,
+                  selectedSinglePassIds: [],
+                  minChildHeight,
+                  selectedRideIds: selectedRides,
+                  selectedRestaurantIds,
+                  weatherForecast,
+                })
+              : null;
+
+            const daySinglePassRideIds = ATTRACTIONS.filter(
+              (a) =>
+                activeParks.includes(a.parkId) &&
+                selectedRides.includes(a.id) &&
+                a.llTier === 'single'
+            ).map((a) => a.id);
+
+            const effectiveSinglePassIds =
+              selectedSinglePassIds.length > 0
+                ? selectedSinglePassIds
+                : standbyNoSp && standbyNoSp.removedAttractions.length > 0
+                  ? daySinglePassRideIds
+                  : [];
+
+            const usesSinglePass = effectiveSinglePassIds.length > 0;
+            const singlePassCost = getDaySinglePassCost(
+              effectiveSinglePassIds,
+              activeDayIso,
+              partySize
+            );
+            const netSavings = dayLlCost - singlePassCost;
+
+            // If Single Passes would cost more than or equal to Lightning Lane, do not recommend switching
+            const worthSwitching = !usesSinglePass || netSavings > 0;
+            const showUnnecessaryLl =
+              useLL && !capacity.llRecommended && notDismissed && worthSwitching;
 
             return (
               /* Dynamic Lightning Lane ROI Banner */
@@ -1243,7 +1299,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     }}
                   >
                     {showUnnecessaryLl
-                      ? `Your current plans are expected to work without Lightning Lane. Switch to Standby Only to save ($${dayLlCost.toFixed(2)}).`
+                      ? usesSinglePass
+                        ? `Your current plans are expected to work with Standby Only + Single Pass. Use Standby and Single Pass to save ($${netSavings.toFixed(2)}).`
+                        : `Your current plans are expected to work without Lightning Lane. Switch to Standby Only to save ($${dayLlCost.toFixed(2)}).`
                       : capacity.llBannerText}
                   </p>
                   {capacity.llRecommended && !useLL && (
@@ -1268,10 +1326,18 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                         style={{ background: '#fff', borderColor: 'var(--success)', color: 'var(--success)' }}
                         onClick={() => {
                           setUseLL(false);
-                          rebuildPlan({ useLL: false });
+                          if (usesSinglePass) {
+                            setSelectedSinglePassIds(effectiveSinglePassIds);
+                            rebuildPlan({
+                              useLL: false,
+                              selectedSinglePassIds: effectiveSinglePassIds,
+                            });
+                          } else {
+                            rebuildPlan({ useLL: false });
+                          }
                         }}
                       >
-                        Switch to Standby
+                        {usesSinglePass ? 'Use Standby and Single Pass' : 'Switch to Standby'}
                       </button>
                       <button
                         type="button"

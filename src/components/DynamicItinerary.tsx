@@ -1415,7 +1415,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 className="no-print"
                 style={{
                   marginBottom: 10,
-                  padding: '9px 14px',
+                  padding: '10px 14px',
                   borderRadius: 14,
                   background: gradientByKind[heroDesc.kind],
                   color: '#fff',
@@ -1424,16 +1424,16 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
-                  gap: 10,
+                  gap: 14,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
                   {renderWeatherIcon(heroDesc.kind, 13, 24)}
                   <div style={{ fontSize: '1.75rem', fontWeight: 300, lineHeight: 1, letterSpacing: '-0.03em' }}>
                     {weatherForecast.currentTempF}°
                   </div>
                   <div style={{ lineHeight: 1.25 }}>
-                    <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
                       {selectedParkName}
                     </div>
                     <div style={{ fontSize: '0.74rem', opacity: 0.92, display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -1448,9 +1448,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
                 <div
                   style={{
+                    flex: '1 1 360px',
                     display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
+                    alignItems: 'stretch',
+                    gap: 8,
                     flexWrap: 'wrap',
                   }}
                 >
@@ -1464,25 +1465,26 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       <div
                         key={h}
                         style={{
+                          flex: '1 1 68px',
                           display: 'flex',
                           flexDirection: 'column',
                           alignItems: 'center',
-                          gap: 2,
-                          padding: '4px 8px',
-                          borderRadius: 9,
-                          background: 'rgba(255, 255, 255, 0.12)',
-                          minWidth: 56,
+                          justifyContent: 'center',
+                          gap: 3,
+                          padding: '5px 8px',
+                          borderRadius: 10,
+                          background: 'rgba(255, 255, 255, 0.13)',
                           textAlign: 'center',
                         }}
                       >
-                        <span style={{ fontSize: '0.66rem', fontWeight: 600, opacity: 0.9 }}>
+                        <span style={{ fontSize: '0.68rem', fontWeight: 600, opacity: 0.9 }}>
                           {formatSlotHour(h)}
                         </span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                          {renderWeatherIcon(desc.kind, h, 13)}
-                          <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>{slot.tempF}°</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          {renderWeatherIcon(desc.kind, h, 14)}
+                          <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>{slot.tempF}°</span>
                         </div>
-                        <span style={{ fontSize: '0.62rem', opacity: 0.88, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: '0.64rem', opacity: 0.88, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
                           {condLabel}
                         </span>
                       </div>
@@ -1492,19 +1494,27 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   {weatherForecast.sunsetTime && (
                     <div
                       style={{
+                        flex: '0 0 auto',
                         display: 'flex',
+                        flexDirection: 'column',
                         alignItems: 'center',
-                        gap: 5,
-                        padding: '5px 9px',
-                        borderRadius: 999,
+                        justifyContent: 'center',
+                        gap: 2,
+                        padding: '5px 11px',
+                        borderRadius: 10,
                         background: 'rgba(255, 255, 255, 0.16)',
                         fontSize: '0.72rem',
                         fontWeight: 600,
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      <Sunset size={13} color="#fde047" />
-                      <span>{weatherForecast.sunsetTime}</span>
+                      <span style={{ fontSize: '0.62rem', opacity: 0.88, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Sunset
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <Sunset size={13} color="#fde047" />
+                        <span>{weatherForecast.sunsetTime}</span>
+                      </div>
                     </div>
                   )}
                 </div>

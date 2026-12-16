@@ -15,8 +15,7 @@ const DEFAULT_INPUTS: CalcInputs = {
   checkOutDate: '2027-03-25',
   parkDays: 4,
   hotelId: 'wdw-caribbean',
-  selectedRestaurantIds: [],
-  quickServicePerDay: 1,
+  restaurantCounts: {},
   snacksPerDay: 1,
   pace: 'rope_drop',
 };
@@ -45,7 +44,13 @@ export function App() {
   const [calcInputs, setCalcInputs] = useState<CalcInputs>(() => {
     try {
       const saved = localStorage.getItem('parkcraft_trip_inputs');
-      return saved ? { ...DEFAULT_INPUTS, ...JSON.parse(saved) } : DEFAULT_INPUTS;
+      if (!saved) return DEFAULT_INPUTS;
+      const parsed = JSON.parse(saved);
+      return {
+        ...DEFAULT_INPUTS,
+        ...parsed,
+        restaurantCounts: parsed.restaurantCounts ?? {},
+      };
     } catch {
       return DEFAULT_INPUTS;
     }
@@ -67,6 +72,10 @@ export function App() {
       // ignore storage errors
     }
   };
+
+  const selectedRestaurantIds = Object.entries(calcInputs.restaurantCounts ?? {})
+    .filter(([, count]) => count > 0)
+    .map(([id]) => id);
 
   return (
     <div>
@@ -130,7 +139,7 @@ export function App() {
             initialPace={calcInputs.pace}
             checkInDate={calcInputs.checkInDate}
             parkDays={Math.min(8, Math.max(1, calcInputs.parkDays))}
-            selectedRestaurantIds={calcInputs.selectedRestaurantIds}
+            selectedRestaurantIds={selectedRestaurantIds}
             onParkDaysChange={(nextDays) =>
               setCalcInputs((prev) => ({ ...prev, parkDays: Math.min(8, Math.max(1, nextDays)) }))
             }

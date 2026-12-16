@@ -9,7 +9,7 @@ import {
   Utensils,
   Zap,
 } from 'lucide-react';
-import { calculateTrip, type CalcInputs, type PaceStyle } from '../utils/calculator';
+import { calculateTrip, type CalcInputs } from '../utils/calculator';
 import { HOTELS, RESTAURANTS, type RestaurantOption } from '../data/hotelsAndDining';
 import type { ResortId } from '../data/parks';
 
@@ -43,22 +43,29 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
       ...inputs,
       resort: nextResort,
       hotelId: firstHotel.id,
-      selectedRestaurantIds: [],
+      restaurantCounts: {},
     });
   };
 
-  const toggleRestaurant = (id: string) => {
-    const exists = inputs.selectedRestaurantIds.includes(id);
-    const next = exists
-      ? inputs.selectedRestaurantIds.filter((r) => r !== id)
-      : [...inputs.selectedRestaurantIds, id];
-    update('selectedRestaurantIds', next);
+  const getCount = (id: string) => Math.max(0, inputs.restaurantCounts?.[id] ?? 0);
+
+  const setRestaurantCount = (id: string, nextCount: number) => {
+    const nextCounts = { ...(inputs.restaurantCounts ?? {}) };
+    if (nextCount <= 0) {
+      delete nextCounts[id];
+    } else {
+      nextCounts[id] = Math.min(10, nextCount);
+    }
+    update('restaurantCounts', nextCounts);
   };
+
+  const totalQuickVisits = quickServiceOptions.reduce((sum, r) => sum + getCount(r.id), 0);
+  const totalTableVisits = tableServiceOptions.reduce((sum, r) => sum + getCount(r.id), 0);
 
   const renderRestaurantList = (list: RestaurantOption[], isQuick: boolean) => (
     <div
       style={{
-        maxHeight: 195,
+        maxHeight: 205,
         overflowY: 'auto',
         border: '1px solid var(--border-light)',
         borderRadius: 'var(--radius-sm)',
@@ -70,28 +77,36 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
       }}
     >
       {list.map((r) => {
-        const checked = inputs.selectedRestaurantIds.includes(r.id);
+        const count = getCount(r.id);
+        const checked = count > 0;
         return (
-          <label
+          <div
             key={r.id}
             style={{
               display: 'flex',
-              alignItems: 'flex-start',
+              alignItems: 'center',
               justifyContent: 'space-between',
               gap: 10,
               padding: '8px 10px',
               borderRadius: 8,
               background: checked ? 'var(--bg-surface)' : 'transparent',
               border: checked ? '1px solid #93c5fd' : '1px solid transparent',
-              cursor: 'pointer',
               fontSize: '0.83rem',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                cursor: 'pointer',
+                flex: 1,
+              }}
+            >
               <input
                 type="checkbox"
                 checked={checked}
-                onChange={() => toggleRestaurant(r.id)}
+                onChange={() => setRestaurantCount(r.id, checked ? 0 : 1)}
                 style={{ marginTop: 3 }}
               />
               <div>
@@ -100,29 +115,57 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                   {r.location} • ${r.adultPrice} adult / ${r.kidPrice} kid
                 </div>
               </div>
-            </div>
+            </label>
 
-            {inputs.resort === 'wdw' && (
-              <span
-                className={`tag ${
-                  !r.ddpIncluded
-                    ? 'tag-rope'
-                    : r.ddpCredits === 2
-                      ? 'tag-ll'
-                      : 'tag-swapped'
-                }`}
-                style={{ flexShrink: 0 }}
-              >
-                {!r.ddpIncluded
-                  ? 'Not on DDP'
-                  : isQuick
-                    ? 'DDP: 1 QS Credit'
-                    : r.ddpCredits === 2
-                      ? 'DDP: 2 Credits'
-                      : 'DDP: 1 Credit'}
-              </span>
-            )}
-          </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+              {checked && (
+                <div className="stepper-controls" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    className="stepper-btn"
+                    style={{ width: 24, height: 24, fontSize: '0.8rem' }}
+                    onClick={() => setRestaurantCount(r.id, count - 1)}
+                    aria-label={`Decrease visits to ${r.name}`}
+                  >
+                    -
+                  </button>
+                  <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                    {count}×
+                  </span>
+                  <button
+                    type="button"
+                    className="stepper-btn"
+                    style={{ width: 24, height: 24, fontSize: '0.8rem' }}
+                    disabled={count >= 10}
+                    onClick={() => setRestaurantCount(r.id, count + 1)}
+                    aria-label={`Increase visits to ${r.name}`}
+                  >
+                    +
+                  </button>
+                </div>
+              )}
+
+              {inputs.resort === 'wdw' && (
+                <span
+                  className={`tag ${
+                    !r.ddpIncluded
+                      ? 'tag-rope'
+                      : r.ddpCredits === 2
+                        ? 'tag-ll'
+                        : 'tag-swapped'
+                  }`}
+                >
+                  {!r.ddpIncluded
+                    ? 'Not on DDP'
+                    : isQuick
+                      ? 'DDP: 1 QS Credit'
+                      : r.ddpCredits === 2
+                        ? 'DDP: 2 Credits'
+                        : 'DDP: 1 Credit'}
+                </span>
+              )}
+            </div>
+          </div>
         );
       })}
     </div>
@@ -372,7 +415,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
           {/* Box 1: Quick service must-haves */}
           <div className="form-section">
             <label className="field-label">
-              Quick service must-haves ({results.selectedQuickService.length} selected)
+              Quick service must-haves ({totalQuickVisits} visit{totalQuickVisits === 1 ? '' : 's'})
             </label>
             {renderRestaurantList(quickServiceOptions, true)}
           </div>
@@ -380,8 +423,8 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
           {/* Box 2: Table Service and Character Dining must-haves */}
           <div className="form-section">
             <label className="field-label">
-              Table Service and Character Dining must-haves ({results.selectedTableService.length}{' '}
-              selected)
+              Table Service and Character Dining must-haves ({totalTableVisits} visit
+              {totalTableVisits === 1 ? '' : 's'})
             </label>
             {renderRestaurantList(tableServiceOptions, false)}
 
@@ -421,30 +464,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               </div>
             )}
 
-            <div className="input-row-2" style={{ marginTop: 10 }}>
-              <div className="stepper-box">
-                <span className="stepper-label">Quick Service / day</span>
-                <div className="stepper-controls">
-                  <button
-                    type="button"
-                    className="stepper-btn"
-                    disabled={inputs.quickServicePerDay <= 0}
-                    onClick={() => update('quickServicePerDay', inputs.quickServicePerDay - 1)}
-                  >
-                    -
-                  </button>
-                  <span className="mono">{inputs.quickServicePerDay}</span>
-                  <button
-                    type="button"
-                    className="stepper-btn"
-                    disabled={inputs.quickServicePerDay >= 3}
-                    onClick={() => update('quickServicePerDay', inputs.quickServicePerDay + 1)}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
+            <div style={{ marginTop: 10 }}>
               <div className="stepper-box">
                 <span className="stepper-label">Snacks / day</span>
                 <div className="stepper-controls">
@@ -467,28 +487,6 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <label className="field-label">Park Arrival Pace</label>
-            <div className="segmented-group">
-              {(
-                [
-                  { id: 'rope_drop', label: 'Rope Dropper' },
-                  { id: 'standard', label: 'Standard' },
-                  { id: 'relaxed', label: 'Relaxed' },
-                ] as { id: PaceStyle; label: string }[]
-              ).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`seg-btn ${inputs.pace === p.id ? 'active' : ''}`}
-                  onClick={() => update('pace', p.id)}
-                >
-                  {p.label}
-                </button>
-              ))}
             </div>
           </div>
         </div>

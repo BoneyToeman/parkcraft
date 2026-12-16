@@ -13,8 +13,7 @@ export interface CalcInputs {
   checkOutDate: string; // YYYY-MM-DD
   parkDays: number;
   hotelId: string;
-  selectedRestaurantIds: string[];
-  quickServicePerDay: number; // 0, 1, 2
+  restaurantCounts: Record<string, number>;
   snacksPerDay: number; // 0, 1, 2
   pace: PaceStyle;
 }
@@ -115,11 +114,12 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     checkOutDate,
     parkDays,
     hotelId,
-    selectedRestaurantIds,
-    quickServicePerDay,
+    restaurantCounts,
     snacksPerDay,
     pace,
   } = inputs;
+
+  const getCount = (id: string) => Math.max(0, restaurantCounts?.[id] ?? 0);
 
   const totalGuests = Math.max(1, adults + kids);
   const start = parseLocalDate(checkInDate);
@@ -184,42 +184,44 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     parkDays * (adults * adultTicketPerDay + kids * kidTicketPerDay)
   );
 
-  // Selected Quick Service & Table Service must-haves
+  // Selected Quick Service & Table Service must-haves (with visit counts)
   const selectedAll = RESTAURANTS.filter(
-    (r) => r.resort === resort && selectedRestaurantIds.includes(r.id)
+    (r) => r.resort === resort && getCount(r.id) > 0
   );
   const selectedQuickService = selectedAll.filter((r) => r.category === 'quick');
   const selectedTableService = selectedAll.filter((r) => r.category === 'table');
   const nonDdpRestaurants = selectedAll.filter((r) => !r.ddpIncluded);
 
+  const totalQuickVisits = selectedQuickService.reduce((sum, r) => sum + getCount(r.id), 0);
+
   // Table Service out-of-pocket (~18% tax & gratuity)
   const tableServiceCashCost = Math.round(
     selectedTableService.reduce(
-      (sum, r) => sum + (adults * r.adultPrice + kids * r.kidPrice) * 1.18,
+      (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * 1.18,
       0
     )
   );
 
   const nonDdpCashCost = Math.round(
     nonDdpRestaurants.reduce(
-      (sum, r) => sum + (adults * r.adultPrice + kids * r.kidPrice) * 1.18,
+      (sum, r) =>
+        sum +
+        getCount(r.id) *
+          (adults * r.adultPrice + kids * r.kidPrice) *
+          (r.category === 'table' ? 1.18 : 1.07),
       0
     )
   );
 
-  // Quick Service out-of-pocket (~7% tax): selected must-haves + remaining daily QS meals
-  const selectedQuickCash = Math.round(
+  // Quick Service out-of-pocket (~7% tax)
+  const quickServiceCashCost = Math.round(
     selectedQuickService.reduce(
-      (sum, r) => sum + (adults * r.adultPrice + kids * r.kidPrice) * 1.07,
+      (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * 1.07,
       0
     )
   );
-  const foodDays = Math.max(parkDays, nights);
-  const totalPlannedQsMeals = foodDays * quickServicePerDay;
-  const remainingQsMeals = Math.max(0, totalPlannedQsMeals - selectedQuickService.length);
-  const remainingQuickCash = Math.round(remainingQsMeals * (adults * 17.5 + kids * 11));
-  const quickServiceCashCost = selectedQuickCash + remainingQuickCash;
 
+  const foodDays = Math.max(parkDays, nights);
   const snacksCashCost = Math.round(foodDays * snacksPerDay * totalGuests * 7.5);
   const foodCost = tableServiceCashCost + quickServiceCashCost + snacksCashCost;
 
@@ -336,8 +338,11 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   }
 
   // 3 Disney Dining Plans Comparison (WDW)
-  const ddpTableCreditsNeeded = selectedTableService.reduce((sum, r) => sum + r.ddpCredits, 0);
-  const ddpQuickCreditsNeeded = Math.max(selectedQuickService.length, totalPlannedQsMeals);
+  const ddpTableCreditsNeeded = selectedTableService.reduce(
+    (sum, r) => sum + getCount(r.id) * r.ddpCredits,
+    0
+  );
+  const ddpQuickCreditsNeeded = totalQuickVisits;
   const ddpCreditsIncluded = resort === 'wdw' ? nights : 0;
 
   let diningPlanCost = 0;
@@ -406,7 +411,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       const effectiveTotal = packageCost + extraCashCost;
       const fitsCredits =
         ddpTableCreditsNeeded <= tier.tableCredits &&
-        selectedQuickService.length <= tier.quickCredits;
+        totalQuickVisits <= tier.quickCredits;
 
       diningPlanOptions.push({
         id: tier.id,
@@ -430,8 +435,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     // Check if user selected too many restaurants
     if (ddpTableCreditsNeeded > nights * 2) {
       tooManyRestaurantsReason = `Your selected restaurants require ${ddpTableCreditsNeeded} Table-Service credits, which exceeds even the highest Disney Dining Plan Plus limit (${nights * 2} credits for a ${nights}-night stay). Remove ${ddpTableCreditsNeeded - nights * 2} credit(s) or pay out of pocket for the extra meals.`;
-    } else if (selectedQuickService.length > nights * 2) {
-      tooManyRestaurantsReason = `You selected ${selectedQuickService.length} Quick-Service must-haves, which exceeds the maximum ${nights * 2} Quick-Service credits included in a ${nights}-night stay.`;
+    } else if (totalQuickVisits > nights * 2) {
+      tooManyRestaurantsReason = `You selected ${totalQuickVisits} Quick-Service visits, which exceeds the maximum ${nights * 2} Quick-Service credits included in a ${nights}-night stay.`;
     } else if (ddpTableCreditsNeeded > nights && plusPlan.effectiveTotal > foodCost) {
       tooManyRestaurantsReason = `Your ${ddpTableCreditsNeeded} Table-Service credits exceed the Standard Dining Plan (${nights} credits for ${nights} nights). Upgrading to Dining Plan Plus ($${plusPlan.packageCost.toLocaleString()}) costs $${(plusPlan.effectiveTotal - foodCost).toLocaleString()} more than paying out of pocket ($${foodCost.toLocaleString()}).`;
     }

@@ -385,6 +385,42 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </label>
             {renderRestaurantList(tableServiceOptions, false)}
 
+            {results.tooManyRestaurantsReason && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 9,
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  borderRadius: 9,
+                  padding: '9px 11px',
+                  marginTop: 10,
+                  color: '#991b1b',
+                  fontSize: '0.81rem',
+                }}
+              >
+                <span
+                  aria-label="Warning"
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: '50%',
+                    background: '#dc2626',
+                    color: '#fff',
+                    fontWeight: 800,
+                    fontSize: '0.8rem',
+                    display: 'inline-grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  !
+                </span>
+                <span>{results.tooManyRestaurantsReason}</span>
+              </div>
+            )}
+
             <div className="input-row-2" style={{ marginTop: 10 }}>
               <div className="stepper-box">
                 <span className="stepper-label">Quick Service / day</span>
@@ -520,11 +556,50 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Utensils size={16} />
                 {inputs.resort === 'wdw'
-                  ? 'Dining Plan vs. Pay Out of Pocket'
+                  ? '3-Tier Dining Plan vs. Pay Out of Pocket'
                   : 'Dining & Food Breakdown'}
               </strong>
               <span className="verdict-badge">{results.diningPlanVerdict}</span>
             </div>
+
+            {results.tooManyRestaurantsReason && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  borderRadius: 10,
+                  padding: '10px 12px',
+                  marginBottom: 10,
+                  color: '#991b1b',
+                  fontSize: '0.83rem',
+                }}
+              >
+                <span
+                  aria-label="Warning"
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: '50%',
+                    background: '#dc2626',
+                    color: '#fff',
+                    fontWeight: 800,
+                    fontSize: '0.85rem',
+                    display: 'inline-grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  !
+                </span>
+                <div>
+                  <strong>Too many restaurants for Dining Plan limits:</strong>{' '}
+                  {results.tooManyRestaurantsReason}
+                </div>
+              </div>
+            )}
 
             {/* Side-by-side totals */}
             <div
@@ -561,14 +636,14 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                   }}
                 >
                   <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>
-                    Disney Dining Plan Total
+                    Recommended: {results.recommendedDiningName}
                   </div>
                   <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
-                    ${results.diningPlanTotalWithNonDdp.toLocaleString()}
+                    ${results.recommendedDiningEffectiveTotal.toLocaleString()}
                   </div>
-                  {results.nonDdpRestaurants.length > 0 && (
+                  {results.recommendedDiningName !== 'Pay Out of Pocket' && (
                     <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                      Incl. non-DDP cash meals
+                      Package: ${results.recommendedDiningPackageCost.toLocaleString()}
                     </div>
                   )}
                 </div>
@@ -578,6 +653,66 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             <p style={{ margin: '0 0 8px', fontSize: '0.86rem', color: 'var(--ink-primary)' }}>
               {results.diningPlanNote}
             </p>
+
+            {results.premiumTierReason && (
+              <div
+                style={{
+                  background: 'rgba(255,255,255,0.75)',
+                  border: '1px solid var(--border-light)',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                  marginBottom: 8,
+                  fontSize: '0.81rem',
+                  color: 'var(--ink-primary)',
+                }}
+              >
+                {results.premiumTierReason}
+              </div>
+            )}
+
+            {inputs.resort === 'wdw' && results.diningPlanOptions.length > 0 && (
+              <div
+                style={{
+                  background: 'rgba(255,255,255,0.8)',
+                  border: '1px solid var(--border-light)',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                  marginBottom: 8,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 5,
+                  fontSize: '0.78rem',
+                }}
+              >
+                <div style={{ fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase', fontSize: '0.7rem' }}>
+                  All 3 Disney Dining Plans ({results.nights} nights)
+                </div>
+                {results.diningPlanOptions.map((opt) => (
+                  <div
+                    key={opt.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      fontWeight: results.recommendedDiningName === opt.name ? 700 : 500,
+                    }}
+                  >
+                    <span>
+                      {opt.name}{' '}
+                      <span style={{ color: opt.fitsCredits ? 'var(--success)' : 'var(--danger)', fontSize: '0.72rem' }}>
+                        ({opt.fitsCredits ? 'Fits credits' : 'Exceeds credits'})
+                      </span>
+                    </span>
+                    <span className="mono">
+                      ${opt.packageCost.toLocaleString()} pkg
+                      {opt.extraCashCost > 0 ? ` → $${opt.effectiveTotal.toLocaleString()} total` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
               Table Service: <span className="mono">${results.tableServiceCashCost.toLocaleString()}</span> •
               Quick Service: <span className="mono">${results.quickServiceCashCost.toLocaleString()}</span> •

@@ -19,6 +19,17 @@ export interface CalcInputs {
   pace: PaceStyle;
 }
 
+export interface DiningPlanTierResult {
+  id: 'quick_service' | 'standard' | 'plus';
+  name: string;
+  packageCost: number;
+  extraCashCost: number;
+  effectiveTotal: number;
+  tableCreditsIncluded: number;
+  quickCreditsIncluded: number;
+  fitsCredits: boolean;
+}
+
 export interface CalcResults {
   nights: number;
   dateSummaryLabel: string;
@@ -54,6 +65,12 @@ export interface CalcResults {
   diningPlanTotalWithNonDdp: number;
   diningPlanVerdict: 'Worth It' | 'Close Call' | 'Pay Out of Pocket';
   diningPlanNote: string;
+  recommendedDiningName: string;
+  recommendedDiningPackageCost: number;
+  recommendedDiningEffectiveTotal: number;
+  premiumTierReason: string | null;
+  tooManyRestaurantsReason: string | null;
+  diningPlanOptions: DiningPlanTierResult[];
 }
 
 function getDateDemandTier(date: Date): DateDemandTier {
@@ -318,45 +335,145 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     llReason = `Your dates fall in a lower-crowd window. Save by arriving 30 min before opening on Standby Only.`;
   }
 
-  // Disney Dining Plan Comparison (WDW)
+  // 3 Disney Dining Plans Comparison (WDW)
   const ddpTableCreditsNeeded = selectedTableService.reduce((sum, r) => sum + r.ddpCredits, 0);
   const ddpQuickCreditsNeeded = Math.max(selectedQuickService.length, totalPlannedQsMeals);
   const ddpCreditsIncluded = resort === 'wdw' ? nights : 0;
-  const diningPlanCost =
-    resort === 'wdw' ? Math.round(nights * (adults * 94.28 + kids * 29.69)) : 0;
-  const diningPlanTotalWithNonDdp = diningPlanCost + nonDdpCashCost;
 
+  let diningPlanCost = 0;
+  let diningPlanTotalWithNonDdp = 0;
   let diningPlanVerdict: CalcResults['diningPlanVerdict'] = 'Pay Out of Pocket';
   let diningPlanNote = '';
+  let recommendedDiningName = 'Pay Out of Pocket';
+  let recommendedDiningPackageCost = 0;
+  let recommendedDiningEffectiveTotal = foodCost;
+  let premiumTierReason: string | null = null;
+  let tooManyRestaurantsReason: string | null = null;
+  const diningPlanOptions: DiningPlanTierResult[] = [];
 
   if (resort === 'dlr') {
     diningPlanVerdict = 'Pay Out of Pocket';
     diningPlanNote =
       'Disneyland does not offer a Dining Plan—your food total reflects paying out of pocket for your chosen restaurants and mobile-order meals.';
   } else {
-    const diff = foodCost - diningPlanTotalWithNonDdp;
-    if (ddpTableCreditsNeeded > ddpCreditsIncluded) {
-      const extraCredits = ddpTableCreditsNeeded - ddpCreditsIncluded;
-      diningPlanNote = `Your table-service picks use ${ddpTableCreditsNeeded} credits, which is ${extraCredits} more than the ${ddpCreditsIncluded} Table-Service credits included in a ${nights}-night stay. `;
-    } else {
-      diningPlanNote = `Your table-service picks use ${ddpTableCreditsNeeded} of ${ddpCreditsIncluded} included Table-Service credits. `;
+    const avgTsMealCost =
+      selectedTableService.length > 0
+        ? tableServiceCashCost / Math.max(1, ddpTableCreditsNeeded)
+        : 58 * totalGuests;
+    const avgQsMealCost = adults * 17.5 + kids * 11;
+
+    const tiers: Array<{
+      id: DiningPlanTierResult['id'];
+      name: string;
+      adultRate: number;
+      kidRate: number;
+      tableCredits: number;
+      quickCredits: number;
+    }> = [
+      {
+        id: 'quick_service',
+        name: 'Disney Quick-Service Dining Plan',
+        adultRate: 59.14,
+        kidRate: 24.71,
+        tableCredits: 0,
+        quickCredits: nights * 2,
+      },
+      {
+        id: 'standard',
+        name: 'Disney Dining Plan (Standard)',
+        adultRate: 97.7,
+        kidRate: 30.56,
+        tableCredits: nights,
+        quickCredits: nights,
+      },
+      {
+        id: 'plus',
+        name: 'Disney Dining Plan Plus',
+        adultRate: 144.0,
+        kidRate: 45.0,
+        tableCredits: nights * 2,
+        quickCredits: nights,
+      },
+    ];
+
+    tiers.forEach((tier) => {
+      const packageCost = Math.round(nights * (adults * tier.adultRate + kids * tier.kidRate));
+      const excessTsCredits = Math.max(0, ddpTableCreditsNeeded - tier.tableCredits);
+      const excessQsCredits = Math.max(0, ddpQuickCreditsNeeded - tier.quickCredits);
+      const extraCashCost = Math.round(
+        nonDdpCashCost + excessTsCredits * avgTsMealCost + excessQsCredits * avgQsMealCost
+      );
+      const effectiveTotal = packageCost + extraCashCost;
+      const fitsCredits =
+        ddpTableCreditsNeeded <= tier.tableCredits &&
+        selectedQuickService.length <= tier.quickCredits;
+
+      diningPlanOptions.push({
+        id: tier.id,
+        name: tier.name,
+        packageCost,
+        extraCashCost,
+        effectiveTotal,
+        tableCreditsIncluded: tier.tableCredits,
+        quickCreditsIncluded: tier.quickCredits,
+        fitsCredits,
+      });
+    });
+
+    const bestPlan = [...diningPlanOptions].sort((a, b) => a.effectiveTotal - b.effectiveTotal)[0];
+    const standardPlan = diningPlanOptions.find((t) => t.id === 'standard')!;
+    const plusPlan = diningPlanOptions.find((t) => t.id === 'plus')!;
+
+    diningPlanCost = standardPlan.packageCost;
+    diningPlanTotalWithNonDdp = bestPlan.effectiveTotal;
+
+    // Check if user selected too many restaurants
+    if (ddpTableCreditsNeeded > nights * 2) {
+      tooManyRestaurantsReason = `Your selected restaurants require ${ddpTableCreditsNeeded} Table-Service credits, which exceeds even the highest Disney Dining Plan Plus limit (${nights * 2} credits for a ${nights}-night stay). Remove ${ddpTableCreditsNeeded - nights * 2} credit(s) or pay out of pocket for the extra meals.`;
+    } else if (selectedQuickService.length > nights * 2) {
+      tooManyRestaurantsReason = `You selected ${selectedQuickService.length} Quick-Service must-haves, which exceeds the maximum ${nights * 2} Quick-Service credits included in a ${nights}-night stay.`;
+    } else if (ddpTableCreditsNeeded > nights && plusPlan.effectiveTotal > foodCost) {
+      tooManyRestaurantsReason = `Your ${ddpTableCreditsNeeded} Table-Service credits exceed the Standard Dining Plan (${nights} credits for ${nights} nights). Upgrading to Dining Plan Plus ($${plusPlan.packageCost.toLocaleString()}) costs $${(plusPlan.effectiveTotal - foodCost).toLocaleString()} more than paying out of pocket ($${foodCost.toLocaleString()}).`;
     }
 
-    if (nonDdpRestaurants.length > 0) {
-      diningPlanNote += `Note: ${nonDdpRestaurants.map((r) => r.name).join(', ')} ${
-        nonDdpRestaurants.length === 1 ? 'is' : 'are'
-      } NOT on the Dining Plan (+$${nonDdpCashCost.toLocaleString()} cash). `;
-    }
-
-    if (diff >= 60) {
+    const diff = foodCost - bestPlan.effectiveTotal;
+    if (diff >= 50) {
       diningPlanVerdict = 'Worth It';
-      diningPlanNote += `The Dining Plan saves ~$${diff.toLocaleString()} vs. paying out of pocket.`;
-    } else if (diff >= -75) {
+      recommendedDiningName = bestPlan.name;
+      recommendedDiningPackageCost = bestPlan.packageCost;
+      recommendedDiningEffectiveTotal = bestPlan.effectiveTotal;
+      diningPlanNote = `Purchase the ${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()} package${
+        bestPlan.extraCashCost > 0 ? ` + $${bestPlan.extraCashCost.toLocaleString()} non-plan/extra cash` : ''
+      }) to save ~$${diff.toLocaleString()} vs. paying out of pocket.`;
+    } else if (diff >= -60) {
       diningPlanVerdict = 'Close Call';
-      diningPlanNote += `The Dining Plan is within $${Math.abs(diff)} of paying out of pocket.`;
+      recommendedDiningName = bestPlan.name;
+      recommendedDiningPackageCost = bestPlan.packageCost;
+      recommendedDiningEffectiveTotal = bestPlan.effectiveTotal;
+      diningPlanNote = `${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()}) is within $${Math.abs(
+        diff
+      )} of paying out of pocket ($${foodCost.toLocaleString()}).`;
     } else {
       diningPlanVerdict = 'Pay Out of Pocket';
-      diningPlanNote += `Paying out of pocket saves ~$${Math.abs(diff).toLocaleString()} vs. the Dining Plan.`;
+      recommendedDiningName = 'Pay Out of Pocket';
+      recommendedDiningPackageCost = foodCost;
+      recommendedDiningEffectiveTotal = foodCost;
+      diningPlanNote = `Paying out of pocket ($${foodCost.toLocaleString()}) saves ~$${Math.abs(
+        diff
+      ).toLocaleString()} compared to the lowest-cost ${bestPlan.name} ($${bestPlan.effectiveTotal.toLocaleString()}).`;
+    }
+
+    // Explain why a more premium tier is needed if applicable
+    if (bestPlan.id === 'plus') {
+      const hasTwoCreditMeal = selectedTableService.some((r) => r.ddpCredits === 2);
+      premiumTierReason = hasTwoCreditMeal
+        ? `Why Dining Plan Plus is needed: You selected 2-credit Signature/Castle dining (${selectedTableService
+            .filter((r) => r.ddpCredits === 2)
+            .map((r) => r.name)
+            .join(', ')}), using ${ddpTableCreditsNeeded} Table-Service credits—more than the Standard plan's ${nights} credit(s).`
+        : `Why Dining Plan Plus is needed: Your ${ddpTableCreditsNeeded} Table-Service credits exceed the Standard plan's 1 credit/night (${nights} credits).`;
+    } else if (bestPlan.id === 'standard' && ddpTableCreditsNeeded > 0) {
+      premiumTierReason = `Why Standard Dining Plan is needed over Quick-Service: Your plan includes ${selectedTableService.length} Table-Service / Character meal(s) (${ddpTableCreditsNeeded} credits), which are not covered by the Quick-Service Dining Plan.`;
     }
   }
 
@@ -400,5 +517,11 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     diningPlanTotalWithNonDdp,
     diningPlanVerdict,
     diningPlanNote,
+    recommendedDiningName,
+    recommendedDiningPackageCost,
+    recommendedDiningEffectiveTotal,
+    premiumTierReason,
+    tooManyRestaurantsReason,
+    diningPlanOptions,
   };
 }

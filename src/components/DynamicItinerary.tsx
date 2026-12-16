@@ -184,11 +184,29 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   useEffect(() => {
     let cancelled = false;
     fetchParkWeather(resort, activeDayIso).then((data) => {
-      if (!cancelled) setWeatherForecast(data);
+      if (cancelled) return;
+      setWeatherForecast(data);
+      if (data) {
+        const adapted = generateItinerary({
+          primaryParkId: parkId,
+          parkHop,
+          hopParkIds,
+          arrivalTimeMin,
+          pace: initialPace,
+          useLightningLane: useLL,
+          minChildHeight,
+          selectedRideIds: selectedRides,
+          selectedRestaurantIds,
+          weatherForecast: data,
+        });
+        setItems(adapted.items);
+        setRemovedAttractions(adapted.removedAttractions);
+      }
     });
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resort, activeDayIso]);
 
   // Auto-save active day's plan whenever any field or item changes
@@ -286,6 +304,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       minChildHeight: nextHeight,
       selectedRideIds: nextRides,
       selectedRestaurantIds,
+      weatherForecast,
     });
     setItems(generated.items);
     setRemovedAttractions(generated.removedAttractions);
@@ -903,8 +922,8 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             </div>
           </div>
 
-          {/* Live Real-Time Weather Guidance Strip */}
-          {weatherForecast && (
+          {/* Live 16-Day Weather Guidance Strip */}
+          {weatherForecast ? (
             <div
               className="card no-print"
               style={{
@@ -921,19 +940,31 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem' }}>
                 <CloudSun size={17} color="var(--brand-blue)" />
                 <span>
-                  <strong>
-                    {weatherForecast.sourceType === 'live' ? 'Live Weather:' : 'Estimated Weather:'}
-                  </strong>{' '}
-                  {weatherForecast.summary}
+                  <strong>Live Weather:</strong> {weatherForecast.summary}
                 </span>
               </div>
               <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                {weatherForecast.sourceType === 'live'
-                  ? `Live 16-day hourly forecast for ${weatherForecast.dateIso}`
-                  : weatherForecast.sourceType === 'historical'
-                    ? `Historical estimate (same date last year: ${weatherForecast.dateIso})`
-                    : `Seasonal climate estimate for ${weatherForecast.dateIso}`}
+                16-day hourly forecast for {weatherForecast.dateIso}
               </span>
+            </div>
+          ) : (
+            <div
+              className="no-print"
+              style={{
+                marginBottom: 12,
+                padding: '8px 12px',
+                borderRadius: 10,
+                background: 'var(--bg-subtle)',
+                fontSize: '0.78rem',
+                color: 'var(--ink-muted)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 7,
+              }}
+            >
+              <CloudSun size={15} />
+              Live weather &amp; indoor rain/heat schedule adaptation will appear automatically once{' '}
+              {activeDayIso} is within the 16-day forecast window.
             </div>
           )}
 

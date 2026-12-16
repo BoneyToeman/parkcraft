@@ -1,6 +1,7 @@
 import { ATTRACTIONS, PARKS, type Attraction, type ParkId } from '../data/parks';
 import { RESTAURANTS, type RestaurantOption } from '../data/hotelsAndDining';
 import type { PaceStyle } from './calculator';
+import { isWeatherHarshAtTime, type DayWeatherForecast } from './weather';
 
 export interface ItineraryItem {
   uid: string;
@@ -30,6 +31,7 @@ export interface ItineraryConfig {
   minChildHeight: number;
   selectedRideIds: string[];
   selectedRestaurantIds?: string[];
+  weatherForecast?: DayWeatherForecast | null;
 }
 
 export interface GeneratedItinerary {
@@ -143,20 +145,25 @@ function pickBestNextRide(
   remaining: Attraction[],
   clockMin: number,
   isFirstOfDay: boolean,
-  useLL: boolean
+  useLL: boolean,
+  weatherForecast?: DayWeatherForecast | null
 ): Attraction {
+  const weatherState = isWeatherHarshAtTime(weatherForecast, clockMin);
+
   const sorted = [...remaining].sort((a, b) => {
+    // When live forecast predicts rain or extreme heat at this hour, guide users to indoor queues/rides first
+    if (weatherState.harsh && a.indoor !== b.indoor) {
+      return a.indoor ? -1 : 1;
+    }
+
     if (isFirstOfDay || clockMin < 11 * 60) {
-      // Highest priority / longest peak wait first in the morning
       return a.ropeDropPriority - b.ropeDropPriority;
     }
     if (!useLL && clockMin >= 11 * 60 && clockMin < 16 * 60 + 30) {
-      // Midday standby: prefer indoor & shorter waits
       const scoreA = (a.indoor ? -20 : 15) + a.standbyWaitMin;
       const scoreB = (b.indoor ? -20 : 15) + b.standbyWaitMin;
       return scoreA - scoreB;
     }
-    // Evening or Lightning Lane: priority order
     return a.ropeDropPriority - b.ropeDropPriority;
   });
   return sorted[0];
@@ -375,7 +382,13 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       }
 
       const isRopeDrop = parkIdx === 0 && rideIdx === 0 && isEarlyArrival;
-      const ride = pickBestNextRide(remaining, cursor, isRopeDrop, config.useLightningLane);
+      const ride = pickBestNextRide(
+        remaining,
+        cursor,
+        isRopeDrop,
+        config.useLightningLane,
+        config.weatherForecast
+      );
       const removeIdx = remaining.findIndex((r) => r.id === ride.id);
       remaining.splice(removeIdx, 1);
 

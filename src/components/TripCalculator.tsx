@@ -430,7 +430,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                   <optgroup key={tier} label={`${tier} Resorts`}>
                     {group.map((h) => (
                       <option key={h.id} value={h.id}>
-                        {h.name} (~${h.baseNightlyRate}/night base)
+                        {h.name}
                       </option>
                     ))}
                   </optgroup>
@@ -486,7 +486,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                       >
                         {resortHotels.map((h) => (
                           <option key={h.id} value={h.id}>
-                            {h.name} (~${h.baseNightlyRate}/n)
+                            {h.name}
                           </option>
                         ))}
                       </select>

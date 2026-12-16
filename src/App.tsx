@@ -138,10 +138,10 @@ export function App() {
             initialResort={calcInputs.resort}
             initialPace={calcInputs.pace}
             checkInDate={calcInputs.checkInDate}
-            parkDays={Math.min(8, Math.max(1, calcInputs.parkDays))}
+            parkDays={Math.min(10, Math.max(1, calcInputs.parkDays))}
             selectedRestaurantIds={selectedRestaurantIds}
             onParkDaysChange={(nextDays) =>
-              setCalcInputs((prev) => ({ ...prev, parkDays: Math.min(8, Math.max(1, nextDays)) }))
+              setCalcInputs((prev) => ({ ...prev, parkDays: Math.min(10, Math.max(1, nextDays)) }))
             }
             isPro={isPro}
             onRequestUnlock={() => setShowUnlockModal(true)}

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   Building2,
   CalendarDays,
   CheckCircle2,
   DollarSign,
+  Plus,
   Sparkles,
   Utensils,
   Zap,
@@ -24,6 +25,9 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
   onChange,
   onLaunchBuilder,
 }) => {
+  const [showSplitStay, setShowSplitStay] = useState<boolean>(
+    () => Boolean(inputs.hotelByNight && Object.keys(inputs.hotelByNight).length > 0)
+  );
   const results = calculateTrip(inputs);
   const resortHotels = HOTELS.filter((h) => h.resort === inputs.resort);
   const quickServiceOptions = RESTAURANTS.filter(
@@ -39,10 +43,12 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
 
   const handleResortChange = (nextResort: ResortId) => {
     const firstHotel = HOTELS.find((h) => h.resort === nextResort)!;
+    setShowSplitStay(false);
     onChange({
       ...inputs,
       resort: nextResort,
       hotelId: firstHotel.id,
+      hotelByNight: undefined,
       restaurantCounts: {},
     });
   };
@@ -257,7 +263,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                         new Date(nextIn + 'T12:00:00').getTime()) /
                         (1000 * 60 * 60 * 24)
                     );
-                    const syncedParkDays = Math.min(8, Math.max(1, diffDays || 1));
+                    const syncedParkDays = Math.min(10, Math.max(1, diffDays || 1));
                     onChange({
                       ...inputs,
                       checkInDate: nextIn,
@@ -291,7 +297,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                         new Date(inputs.checkInDate + 'T12:00:00').getTime()) /
                         (1000 * 60 * 60 * 24)
                     );
-                    const syncedParkDays = Math.min(8, Math.max(1, diffDays || 1));
+                    const syncedParkDays = Math.min(10, Math.max(1, diffDays || 1));
                     onChange({
                       ...inputs,
                       checkOutDate: nextOut,
@@ -331,7 +337,16 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               </div>
 
               <div className="stepper-box">
-                <span className="stepper-label">Kids (3–9)</span>
+                <div>
+                  <span className="stepper-label" style={{ display: 'block' }}>
+                    Kids (3–9)
+                  </span>
+                  {inputs.resort === 'wdw' && (
+                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--success)' }}>
+                      Free on Dining Plans
+                    </span>
+                  )}
+                </div>
                 <div className="stepper-controls">
                   <button
                     type="button"
@@ -378,12 +393,30 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
             </div>
           </div>
 
-          {/* Hotel */}
+          {/* Hotel + Split-Stay Calendar */}
           <div className="form-section">
-            <label className="field-label" htmlFor="hotel-select">
-              <Building2 size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-              Hotel
-            </label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <label className="field-label" htmlFor="hotel-select" style={{ marginBottom: 0 }}>
+                <Building2 size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
+                Hotel
+              </label>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  if (showSplitStay) {
+                    setShowSplitStay(false);
+                    update('hotelByNight', undefined);
+                  } else {
+                    setShowSplitStay(true);
+                  }
+                }}
+              >
+                <Plus size={12} />
+                {showSplitStay ? 'Use 1 Hotel' : 'Add another hotel'}
+              </button>
+            </div>
+
             <select
               id="hotel-select"
               className="select-input"
@@ -404,11 +437,74 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                 );
               })}
             </select>
+
+            {showSplitStay && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: 10,
+                  borderRadius: 10,
+                  border: '1px solid var(--border-light)',
+                  background: 'var(--bg-page)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 7,
+                }}
+              >
+                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>
+                  Split-Stay Nightly Hotel Calendar
+                </div>
+                {Array.from({ length: results.nights }, (_, nightIdx) => {
+                  const [y, m, d] = inputs.checkInDate.split('-').map(Number);
+                  const dt = new Date(y, (m || 1) - 1, (d || 1) + nightIdx);
+                  const dateLabel = dt.toLocaleDateString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                  });
+                  const nightHotelId = inputs.hotelByNight?.[nightIdx] ?? results.selectedHotel.id;
+                  return (
+                    <div
+                      key={nightIdx}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '105px 1fr',
+                        gap: 8,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+                        Night {nightIdx + 1} • {dateLabel}
+                      </span>
+                      <select
+                        className="select-input"
+                        style={{ padding: '6px 8px', fontSize: '0.8rem' }}
+                        value={nightHotelId}
+                        onChange={(e) => {
+                          const nextMap = { ...(inputs.hotelByNight ?? {}), [nightIdx]: e.target.value };
+                          update('hotelByNight', nextMap);
+                        }}
+                      >
+                        {resortHotels.map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {h.name} (~${h.baseNightlyRate}/n)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: 6 }}>
               Avg. for your dates:{' '}
               <span className="mono">${results.avgHotelNightly}/night</span>
-              {results.selectedHotel.earlyEntry ? ' • Includes 30m Early Entry' : ' • No Early Entry'}
-              {results.selectedHotel.extendedEvening ? ' • Includes Extended Evening Hours' : ''}
+              {!showSplitStay && (
+                <>
+                  {results.selectedHotel.earlyEntry ? ' • Includes 30m Early Entry' : ' • No Early Entry'}
+                  {results.selectedHotel.extendedEvening ? ' • Includes Extended Evening Hours' : ''}
+                </>
+              )}
             </div>
           </div>
 

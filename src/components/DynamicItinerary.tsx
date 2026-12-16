@@ -107,7 +107,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   isPro,
   onRequestUnlock,
 }) => {
-  const cappedDays = Math.min(8, Math.max(1, parkDays));
+  const cappedDays = Math.min(10, Math.max(1, parkDays));
 
   const [savedCalendar, setSavedCalendar] = useState<Record<number, SavedDayPlan>>(() =>
     loadSavedCalendar()
@@ -451,7 +451,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         <div>
           <h1>Dynamic Park-Day Planner</h1>
           <p>
-            Every change auto-saves to your active trip day. Plan up to 8 days with Park Hop,
+            Every change auto-saves to your active trip day. Plan up to 10 days with Park Hop,
             arrival-time capacity checks, and live weather guidance.
           </p>
         </div>
@@ -468,7 +468,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         </div>
       </div>
 
-      {/* Dynamic Trip Calendar (auto-saved per day, capped at 8 days in up to 2 rows of 4) */}
+      {/* Dynamic Trip Calendar (auto-saved per day, capped at 10 days) */}
       <div className="card no-print" style={{ marginBottom: 18, padding: '14px 18px' }}>
         <div
           style={{
@@ -499,7 +499,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
-              Trip Days (max 8):
+              Trip Days (max 10):
             </span>
             <div className="stepper-controls">
               <button
@@ -520,7 +520,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               <button
                 type="button"
                 className="stepper-btn"
-                disabled={cappedDays >= 8}
+                disabled={cappedDays >= 10}
                 onClick={() => onParkDaysChange(cappedDays + 1)}
               >
                 +

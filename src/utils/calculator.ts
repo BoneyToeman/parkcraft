@@ -13,6 +13,7 @@ export interface CalcInputs {
   checkOutDate: string; // YYYY-MM-DD
   parkDays: number;
   hotelId: string;
+  hotelByNight?: Record<number, string>;
   restaurantCounts: Record<string, number>;
   snacksPerDay: number; // 0, 1, 2
   pace: PaceStyle;
@@ -114,6 +115,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     checkOutDate,
     parkDays,
     hotelId,
+    hotelByNight,
     restaurantCounts,
     snacksPerDay,
     pace,
@@ -149,9 +151,13 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     else if (tier === 'value') valueNights++;
     else regularNights++;
 
+    const nightHotelId = hotelByNight?.[i] ?? hotelId;
+    const nightHotel =
+      HOTELS.find((h) => h.id === nightHotelId && h.resort === resort) ?? selectedHotel;
+
     const seasonHotelMult = tier === 'peak' ? 1.28 : tier === 'value' ? 0.86 : 1.0;
     const weekendHotelMult = isWeekend ? 1.12 : 1.0;
-    hotelCostRaw += selectedHotel.baseNightlyRate * seasonHotelMult * weekendHotelMult;
+    hotelCostRaw += nightHotel.baseNightlyRate * seasonHotelMult * weekendHotelMult;
 
     const seasonTicketMult = tier === 'peak' ? 1.18 : tier === 'value' ? 0.88 : 1.0;
     const weekendTicketMult = isWeekend ? 1.06 : 1.0;
@@ -258,13 +264,13 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
 
   const plannedKeys = Object.keys(savedCalendar)
     .map(Number)
-    .filter((k) => !Number.isNaN(k) && k >= 0 && k < Math.min(8, parkDays));
+    .filter((k) => !Number.isNaN(k) && k >= 0 && k < Math.min(10, parkDays));
 
   const llRecommendedDays: string[] = [];
   let llRecommendedDayCount = 0;
 
   if (plannedKeys.length > 0) {
-    for (let idx = 0; idx < Math.min(8, parkDays); idx++) {
+    for (let idx = 0; idx < Math.min(10, parkDays); idx++) {
       const dayPlan = savedCalendar[idx];
       if (!dayPlan) continue;
       const cap = analyzeDayCapacity({

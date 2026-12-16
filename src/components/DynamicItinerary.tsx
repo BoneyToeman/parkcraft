@@ -18,6 +18,7 @@ import {
 import { ATTRACTIONS, PARKS, type ParkId, type ResortId } from '../data/parks';
 import { HOTELS } from '../data/hotelsAndDining';
 import { getParkHopRoute } from '../data/transit';
+import { getInParkDirections } from '../data/inParkDirections';
 import type { PaceStyle } from '../utils/calculator';
 import {
   analyzeDayCapacity,
@@ -1439,48 +1440,82 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     </div>
 
                     {/* Inline Live Directions inside the bubbled-out attraction */}
-                    {isNavigating && (
-                      <div
-                        style={{
-                          marginTop: 10,
-                          padding: '10px 12px',
-                          borderRadius: 9,
-                          background: gpsError ? 'var(--danger-soft)' : '#eff6ff',
-                          border: `1px solid ${gpsError ? '#fecaca' : '#bfdbfe'}`,
-                          fontSize: '0.84rem',
-                        }}
-                      >
-                        {gpsError ? (
-                          <span style={{ color: 'var(--danger)', fontWeight: 600 }}>
-                            {gpsError}
-                          </span>
-                        ) : navInfo ? (
-                          <div>
-                            <div style={{ fontWeight: 700, color: 'var(--brand-navy)' }}>
-                              <Navigation
-                                size={14}
-                                style={{ verticalAlign: 'text-bottom', marginRight: 5 }}
-                              />
-                              Head {navInfo.cardinal} ({navInfo.degrees}°) • {navInfo.distanceLabel}{' '}
-                              ({navInfo.walkLabel})
+                    {isNavigating && (() => {
+                      const inParkGuide = getInParkDirections(
+                        item,
+                        navInfo?.cardinal ?? null,
+                        item.parkId ?? parkId
+                      );
+                      return (
+                        <div
+                          style={{
+                            marginTop: 10,
+                            padding: '10px 12px',
+                            borderRadius: 9,
+                            background: gpsError ? 'var(--danger-soft)' : '#eff6ff',
+                            border: `1px solid ${gpsError ? '#fecaca' : '#bfdbfe'}`,
+                            fontSize: '0.84rem',
+                          }}
+                        >
+                          {gpsError ? (
+                            <div style={{ color: 'var(--danger)', fontWeight: 600, marginBottom: 6 }}>
+                              {gpsError}
                             </div>
-                            <div
-                              style={{
-                                fontSize: '0.75rem',
-                                color: 'var(--ink-secondary)',
-                                marginTop: 2,
-                              }}
-                            >
-                              Live GPS active (±{gpsPos?.accuracyMeters}m) — auto-exits when you
-                              arrive
+                          ) : navInfo ? (
+                            <div style={{ marginBottom: 6 }}>
+                              <div style={{ fontWeight: 700, color: 'var(--brand-navy)' }}>
+                                <Navigation
+                                  size={14}
+                                  style={{ verticalAlign: 'text-bottom', marginRight: 5 }}
+                                />
+                                Head {navInfo.cardinal} • {navInfo.distanceLabel} ({navInfo.walkLabel})
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: '0.75rem',
+                                  color: 'var(--ink-secondary)',
+                                  marginTop: 2,
+                                }}
+                              >
+                                Live GPS active (±{gpsPos?.accuracyMeters}m) — auto-exits when you
+                                arrive
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <span>Locating your GPS position for live walking directions…</span>
-                        )}
+                          ) : (
+                            <div style={{ marginBottom: 6, color: 'var(--ink-secondary)' }}>
+                              Locating your GPS position…
+                            </div>
+                          )}
 
-                        {/* Park Hop: Ranked Transportation Options (Closest to User) */}
-                        {item.kind === 'transit' && rankedTransit.length > 0 && (
+                          <div
+                            style={{
+                              fontSize: '0.8rem',
+                              color: 'var(--brand-navy)',
+                              fontWeight: 600,
+                              marginBottom: 6,
+                            }}
+                          >
+                            {inParkGuide.landmarkDetail}
+                          </div>
+
+                          <ol
+                            style={{
+                              margin: '0 0 0 18px',
+                              padding: 0,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                              fontSize: '0.8rem',
+                              color: 'var(--ink-primary)',
+                            }}
+                          >
+                            {inParkGuide.steps.map((stepText, stepIdx) => (
+                              <li key={stepIdx}>{stepText}</li>
+                            ))}
+                          </ol>
+
+                          {/* Park Hop: Ranked Transportation Options (Closest to User) */}
+                          {item.kind === 'transit' && rankedTransit.length > 0 && (
                           <div
                             style={{
                               marginTop: 10,
@@ -1571,7 +1606,8 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           </div>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   <div className="stop-actions">

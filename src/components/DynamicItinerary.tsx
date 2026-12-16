@@ -1311,6 +1311,27 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             const showUnnecessaryLl =
               useLL && !capacity.llRecommended && notDismissed && worthSwitching;
 
+            const activeSinglePassNames = selectedSinglePassIds
+              .map((id) => ATTRACTIONS.find((a) => a.id === id)?.name)
+              .filter(Boolean) as string[];
+
+            const capacityBadgeLabel = useLL
+              ? activeSinglePassNames.length > 0
+                ? `Works with Lightning Lane + Single Pass for ${activeSinglePassNames.join(' & ')}`
+                : 'Works with Lightning Lane'
+              : activeSinglePassNames.length > 0
+                ? `Fits on Standby with Single Pass for ${activeSinglePassNames.join(' & ')}`
+                : capacity.llRecommended
+                  ? 'Lightning Lane Worth It'
+                  : 'Fits on Standby';
+
+            const defaultBannerText =
+              !useLL && activeSinglePassNames.length > 0 && !capacity.llRecommended
+                ? `Your selected attractions fit on Standby Only with Single Pass for ${activeSinglePassNames.join(' & ')}.`
+                : useLL && !capacity.llRecommended
+                  ? `Your current plans work with Lightning Lane${activeSinglePassNames.length > 0 ? ` + Single Pass for ${activeSinglePassNames.join(' & ')}` : ''}.`
+                  : capacity.llBannerText;
+
             return (
               /* Dynamic Lightning Lane ROI Banner */
               <div
@@ -1324,9 +1345,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     <Zap size={16} />
                     Day Capacity &amp; Lightning Lane Check
                   </strong>
-                  <span className="verdict-badge">
-                    {capacity.llRecommended ? 'Lightning Lane Worth It' : 'Fits on Standby'}
-                  </span>
+                  <span className="verdict-badge">{capacityBadgeLabel}</span>
                 </div>
                 <div
                   style={{
@@ -1349,7 +1368,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       ? usesSinglePass
                         ? `Your current plans are expected to work with Standby Only + Single Pass. Use Standby and Single Pass to save ($${netSavings.toFixed(2)}).`
                         : `Your current plans are expected to work without Lightning Lane. Switch to Standby Only to save ($${dayLlCost.toFixed(2)}).`
-                      : capacity.llBannerText}
+                      : defaultBannerText}
                   </p>
                   {capacity.llRecommended && !useLL && (
                     <button

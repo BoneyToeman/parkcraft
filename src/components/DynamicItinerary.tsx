@@ -231,13 +231,16 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const [gpsEnabled, setGpsEnabled] = useState<boolean>(false);
   const [gpsPos, setGpsPos] = useState<GpsPosition | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
-  const [navTarget, setNavTarget] = useState<{
+  const [activeNav, setActiveNav] = useState<{
+    uid: string;
     title: string;
     land: string;
     lat: number;
     lon: number;
     note: string;
   } | null>(null);
+  const [showMapModal, setShowMapModal] = useState<boolean>(false);
+  const [arrivedBanner, setArrivedBanner] = useState<string | null>(null);
 
   const openNavigation = (item: ItineraryItem) => {
     const ride = item.attractionId
@@ -247,8 +250,11 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     const lat = item.lat ?? ride?.lat ?? fallbackCoord.lat;
     const lon = item.lon ?? ride?.lon ?? fallbackCoord.lon;
 
+    setArrivedBanner(null);
+    setShowMapModal(false);
     setGpsEnabled(true);
-    setNavTarget({
+    setActiveNav({
+      uid: item.uid,
       title: item.title,
       land: item.land,
       lat,
@@ -256,6 +262,20 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       note: item.note,
     });
   };
+
+  // Auto-exit "Get There" mode once the user arrives at their destination
+  useEffect(() => {
+    if (!activeNav || !gpsPos) return;
+    const info = getTargetNavigationInfo(gpsPos, activeNav.lat, activeNav.lon);
+    if (info?.arrived) {
+      const arrivedTitle = activeNav.title;
+      setActiveNav(null);
+      setShowMapModal(false);
+      setArrivedBanner(`✓ You have arrived at ${arrivedTitle}!`);
+      const timer = setTimeout(() => setArrivedBanner(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [activeNav, gpsPos]);
 
   useEffect(() => {
     if (!gpsEnabled) {
@@ -1222,20 +1242,35 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             </div>
           )}
 
+          {arrivedBanner && (
+            <div
+              className="verdict-box worth-it no-print"
+              style={{ marginBottom: 12, padding: '10px 14px', fontWeight: 700, fontSize: '0.88rem' }}
+            >
+              {arrivedBanner}
+            </div>
+          )}
+
           {/* Full-day timeline with hourly weather guidance */}
           <div className="timeline-list">
             {items.map((item, idx) => {
               const isNext = idx === nextUpIndex;
+              const isNavigating = activeNav?.uid === item.uid;
               const weatherAdvice = getWeatherAdviceForStop(
                 weatherForecast,
                 item.computedStartMin,
                 item.indoor
               );
+              const navInfo =
+                isNavigating && gpsPos && activeNav
+                  ? getTargetNavigationInfo(gpsPos, activeNav.lat, activeNav.lon)
+                  : null;
+
               return (
                 <div
                   key={item.uid}
                   className={`timeline-item ${item.done ? 'is-done' : ''} ${
-                    isNext ? 'is-next' : ''
+                    isNavigating ? 'is-navigating' : isNext ? 'is-next' : ''
                   }`}
                 >
                   <div className="time-col">
@@ -1301,27 +1336,99 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       )}{' '}
                       — {item.note}
                     </div>
+
+                    {/* Inline Live Directions inside the bubbled-out attraction */}
+                    {isNavigating && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          padding: '10px 12px',
+                          borderRadius: 9,
+                          background: gpsError ? 'var(--danger-soft)' : '#eff6ff',
+                          border: `1px solid ${gpsError ? '#fecaca' : '#bfdbfe'}`,
+                          fontSize: '0.84rem',
+                        }}
+                      >
+                        {gpsError ? (
+                          <span style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                            {gpsError}
+                          </span>
+                        ) : navInfo ? (
+                          <div>
+                            <div style={{ fontWeight: 700, color: 'var(--brand-navy)' }}>
+                              <Navigation
+                                size={14}
+                                style={{ verticalAlign: 'text-bottom', marginRight: 5 }}
+                              />
+                              Head {navInfo.cardinal} ({navInfo.degrees}°) • {navInfo.distanceLabel}{' '}
+                              (~{navInfo.walkMin} min walk)
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
+                              Live GPS active (±{gpsPos?.accuracyMeters}m) — auto-exits when you
+                              arrive
+                            </div>
+                          </div>
+                        ) : (
+                          <span>Locating your GPS position for live walking directions…</span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="stop-actions">
                     {(item.kind === 'attraction' ||
                       item.kind === 'transit' ||
-                      item.kind === 'finale') && (
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        style={{
-                          background: 'var(--brand-blue-soft)',
-                          borderColor: '#93c5fd',
-                          color: 'var(--brand-blue)',
-                        }}
-                        onClick={() => openNavigation(item)}
-                        title="Get live directions & map"
-                      >
-                        <Navigation size={12} />
-                        Get There
-                      </button>
-                    )}
+                      item.kind === 'finale') &&
+                      (isNavigating ? (
+                        <>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{
+                              background: 'var(--brand-blue)',
+                              borderColor: 'var(--brand-blue)',
+                              color: '#fff',
+                            }}
+                            onClick={() => setShowMapModal(true)}
+                            title="Open live map view"
+                          >
+                            <MapPin size={12} />
+                            Map
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{
+                              background: 'var(--danger-soft)',
+                              borderColor: '#fecaca',
+                              color: 'var(--danger)',
+                            }}
+                            onClick={() => {
+                              setActiveNav(null);
+                              setShowMapModal(false);
+                            }}
+                            title="Exit navigation mode"
+                          >
+                            <X size={12} />
+                            Exit
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{
+                            background: 'var(--brand-blue-soft)',
+                            borderColor: '#93c5fd',
+                            color: 'var(--brand-blue)',
+                          }}
+                          onClick={() => openNavigation(item)}
+                          title="Get live directions"
+                        >
+                          <Navigation size={12} />
+                          Get There
+                        </button>
+                      ))}
                     <button
                       type="button"
                       className="icon-btn"
@@ -1356,14 +1463,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         </div>
       </div>
 
-      {/* Live Navigation & Map Modal */}
-      {navTarget && (
+      {/* Live Map Modal (opened via Map button) */}
+      {showMapModal && activeNav && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="nav-modal-title"
-          onClick={() => setNavTarget(null)}
+          onClick={() => setShowMapModal(false)}
         >
           <div
             className="modal-card"
@@ -1391,60 +1498,20 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   }}
                 >
                   <MapPin size={12} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-                  {navTarget.land}
+                  {activeNav.land}
                 </div>
                 <h2 id="nav-modal-title" style={{ fontSize: '1.3rem' }}>
-                  {navTarget.title}
+                  {activeNav.title}
                 </h2>
               </div>
               <button
                 type="button"
                 className="icon-btn"
-                onClick={() => setNavTarget(null)}
-                aria-label="Close navigation"
+                onClick={() => setShowMapModal(false)}
+                aria-label="Close map"
               >
                 <X size={16} />
               </button>
-            </div>
-
-            {/* Live GPS Directions Box */}
-            <div
-              style={{
-                padding: '12px 14px',
-                borderRadius: 10,
-                background: gpsError ? 'var(--danger-soft)' : '#eff6ff',
-                border: `1px solid ${gpsError ? '#fecaca' : '#bfdbfe'}`,
-                marginBottom: 12,
-                fontSize: '0.86rem',
-              }}
-            >
-              {gpsError ? (
-                <div style={{ color: 'var(--danger)', fontWeight: 600 }}>{gpsError}</div>
-              ) : gpsPos ? (
-                (() => {
-                  const nav = getTargetNavigationInfo(gpsPos, navTarget.lat, navTarget.lon);
-                  if (!nav) return null;
-                  return nav.arrived ? (
-                    <div style={{ color: 'var(--success)', fontWeight: 700 }}>
-                      ✓ You have arrived at {navTarget.title} ({nav.distanceLabel})!
-                    </div>
-                  ) : (
-                    <div>
-                      <div style={{ fontWeight: 700, color: 'var(--brand-navy)', marginBottom: 3 }}>
-                        <Navigation size={14} style={{ verticalAlign: 'text-bottom', marginRight: 5 }} />
-                        Head {nav.cardinal} ({nav.degrees}°) • {nav.distanceLabel} (~{nav.walkMin}{' '}
-                        min walk)
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                        Live GPS accuracy ±{gpsPos.accuracyMeters}m • Updates automatically as you
-                        walk
-                      </div>
-                    </div>
-                  );
-                })()
-              ) : (
-                <div>Locating your GPS position for live walking directions…</div>
-              )}
             </div>
 
             {/* Embedded Interactive Map */}
@@ -1454,13 +1521,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 overflow: 'hidden',
                 border: '1px solid var(--border-light)',
                 marginBottom: 14,
-                height: 240,
+                height: 260,
                 background: 'var(--bg-subtle)',
               }}
             >
               <iframe
-                title={`Map for ${navTarget.title}`}
-                src={getOsmEmbedUrl(navTarget.lat, navTarget.lon)}
+                title={`Map for ${activeNav.title}`}
+                src={getOsmEmbedUrl(activeNav.lat, activeNav.lon)}
                 style={{ width: '100%', height: '100%', border: 0 }}
                 loading="lazy"
               />
@@ -1468,7 +1535,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <a
-                href={getAppleMapsWalkingUrl(navTarget.lat, navTarget.lon)}
+                href={getAppleMapsWalkingUrl(activeNav.lat, activeNav.lon)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="cta-primary"
@@ -1478,7 +1545,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 Apple Maps (Walk)
               </a>
               <a
-                href={getGoogleMapsWalkingUrl(navTarget.lat, navTarget.lon)}
+                href={getGoogleMapsWalkingUrl(activeNav.lat, activeNav.lon)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="cta-secondary"

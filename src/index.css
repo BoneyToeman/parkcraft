@@ -658,6 +658,15 @@ select {
   box-shadow: 0 0 0 1px var(--brand-blue-soft), var(--shadow-sm);
 }
 
+.timeline-item.is-navigating {
+  border: 2px solid var(--brand-blue);
+  background: #f8fbff;
+  box-shadow: 0 12px 30px rgba(29, 78, 216, 0.16);
+  transform: scale(1.015);
+  z-index: 5;
+  position: relative;
+}
+
 @media (max-width: 640px) {
   .timeline-item {
     grid-template-columns: 1fr;

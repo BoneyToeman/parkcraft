@@ -139,6 +139,8 @@ export function App() {
             initialPace={calcInputs.pace}
             checkInDate={calcInputs.checkInDate}
             parkDays={Math.min(10, Math.max(1, calcInputs.parkDays))}
+            hotelId={calcInputs.hotelId}
+            hotelByNight={calcInputs.hotelByNight}
             selectedRestaurantIds={selectedRestaurantIds}
             onParkDaysChange={(nextDays) =>
               setCalcInputs((prev) => ({ ...prev, parkDays: Math.min(10, Math.max(1, nextDays)) }))

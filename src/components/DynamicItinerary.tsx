@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ATTRACTIONS, PARKS, type ParkId, type ResortId } from '../data/parks';
+import { HOTELS } from '../data/hotelsAndDining';
 import type { PaceStyle } from '../utils/calculator';
 import {
   analyzeDayCapacity,
@@ -48,6 +49,8 @@ interface DynamicItineraryProps {
   initialPace: PaceStyle;
   checkInDate: string;
   parkDays: number;
+  hotelId: string;
+  hotelByNight?: Record<number, string>;
   selectedRestaurantIds: string[];
   onParkDaysChange: (days: number) => void;
   isPro: boolean;
@@ -102,6 +105,8 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   initialPace,
   checkInDate,
   parkDays,
+  hotelId,
+  hotelByNight,
   selectedRestaurantIds,
   onParkDaysChange,
   isPro,
@@ -644,6 +649,27 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 </option>
               ))}
             </select>
+            {(() => {
+              const activeHotelId = hotelByNight?.[activeDayIndex] ?? hotelId;
+              const activeHotel =
+                HOTELS.find((h) => h.id === activeHotelId && h.resort === resort) ??
+                HOTELS.find((h) => h.resort === resort);
+              if (!activeHotel) return null;
+              return (
+                <div
+                  style={{
+                    fontSize: '0.76rem',
+                    marginTop: 6,
+                    fontWeight: 600,
+                    color: activeHotel.earlyEntry ? 'var(--success)' : 'var(--ink-muted)',
+                  }}
+                >
+                  {activeHotel.earlyEntry
+                    ? `✓ Early Entry included with ${activeHotel.name} (30 min before open)`
+                    : `Early Entry not included with ${activeHotel.name}`}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="form-section">

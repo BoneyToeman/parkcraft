@@ -378,6 +378,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         : 58 * totalGuests;
     const avgQsMealCost = adults * 17.5 + kids * 11;
 
+    const totalSnacksPerPerson = foodDays * snacksPerDay;
+
     // Kids 3-9 are free with qualifying packages (kidRate = 0)
     const tiers: Array<{
       id: DiningPlanTierResult['id'];
@@ -386,6 +388,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       kidRate: number;
       tableCredits: number;
       quickCredits: number;
+      snackCredits: number;
     }> = [
       {
         id: 'quick_service',
@@ -394,6 +397,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         kidRate: 0,
         tableCredits: 0,
         quickCredits: nights * 2,
+        snackCredits: nights,
       },
       {
         id: 'standard',
@@ -402,6 +406,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         kidRate: 0,
         tableCredits: nights,
         quickCredits: nights,
+        snackCredits: nights,
       },
     ];
 
@@ -411,8 +416,9 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         name: deluxePlanName,
         adultRate: 144.0,
         kidRate: 0,
-        tableCredits: nights * 3,
-        quickCredits: 0,
+        tableCredits: nights * 2,
+        quickCredits: nights,
+        snackCredits: nights,
       });
     }
 
@@ -420,13 +426,18 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       const packageCost = Math.round(nights * (adults * tier.adultRate + kids * tier.kidRate));
       const excessTsCredits = Math.max(0, ddpTableCreditsNeeded - tier.tableCredits);
       const excessQsCredits = Math.max(0, ddpQuickCreditsNeeded - tier.quickCredits);
+      const excessSnacks = Math.max(0, totalSnacksPerPerson - tier.snackCredits);
       const extraCashCost = Math.round(
-        nonDdpCashCost + excessTsCredits * avgTsMealCost + excessQsCredits * avgQsMealCost
+        nonDdpCashCost +
+          excessTsCredits * avgTsMealCost +
+          excessQsCredits * avgQsMealCost +
+          excessSnacks * totalGuests * 7.5
       );
       const effectiveTotal = packageCost + extraCashCost;
       const fitsCredits =
         ddpTableCreditsNeeded <= tier.tableCredits &&
-        totalQuickVisits <= tier.quickCredits;
+        totalQuickVisits <= tier.quickCredits &&
+        totalSnacksPerPerson <= tier.snackCredits;
 
       diningPlanOptions.push({
         id: tier.id,
@@ -447,21 +458,41 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     diningPlanCost = standardPlan.packageCost;
     diningPlanTotalWithNonDdp = bestPlan.effectiveTotal;
 
-    const maxTableCredits = is2027OrLater ? nights * 3 : nights;
+    const maxTableCredits = is2027OrLater ? nights * 2 : nights;
     const maxTierName = is2027OrLater ? deluxePlanName : standardPlanName;
 
-    // Check if user selected too many restaurants
+    // Build clear credit-exceeded warnings for Table Service, Quick Service, and Snacks
+    const overLimitIssues: string[] = [];
+
     if (ddpTableCreditsNeeded > maxTableCredits) {
-      tooManyRestaurantsReason = `Your selected restaurants require ${ddpTableCreditsNeeded} Table-Service credits, which exceeds the ${maxTierName} limit (${maxTableCredits} credits for a ${nights}-night stay). Remove ${ddpTableCreditsNeeded - maxTableCredits} credit(s) or pay out of pocket for the extra meals.`;
-    } else if (totalQuickVisits > nights * 2) {
-      tooManyRestaurantsReason = `You selected ${totalQuickVisits} Quick-Service visits, which exceeds the maximum ${nights * 2} Quick-Service credits included in a ${nights}-night stay.`;
+      overLimitIssues.push(
+        `Table-Service: ${ddpTableCreditsNeeded} credits selected exceeds the ${maxTierName} limit (${maxTableCredits} credits for ${nights} nights).`
+      );
     } else if (
       is2027OrLater &&
       deluxePlan &&
       ddpTableCreditsNeeded > nights &&
       deluxePlan.effectiveTotal > foodCost
     ) {
-      tooManyRestaurantsReason = `Your ${ddpTableCreditsNeeded} Table-Service credits exceed the ${standardPlanName} (${nights} credits for ${nights} nights). Upgrading to the ${deluxePlanName} ($${deluxePlan.packageCost.toLocaleString()}) costs $${(deluxePlan.effectiveTotal - foodCost).toLocaleString()} more than paying out of pocket ($${foodCost.toLocaleString()}).`;
+      overLimitIssues.push(
+        `Table-Service: ${ddpTableCreditsNeeded} credits exceed the ${standardPlanName} (${nights} credits), and upgrading to ${deluxePlanName} costs more than paying out of pocket.`
+      );
+    }
+
+    if (totalQuickVisits > bestPlan.quickCreditsIncluded) {
+      overLimitIssues.push(
+        `Quick-Service: ${totalQuickVisits} visits selected exceeds the ${bestPlan.quickCreditsIncluded} Quick-Service credit(s) included on the ${bestPlan.name} (extra meals are paid out of pocket).`
+      );
+    }
+
+    if (totalSnacksPerPerson > nights) {
+      overLimitIssues.push(
+        `Snacks: ${totalSnacksPerPerson} snacks/person planned exceeds the ${nights} snack credit(s) included (1 per night; extra snacks are paid out of pocket).`
+      );
+    }
+
+    if (overLimitIssues.length > 0) {
+      tooManyRestaurantsReason = overLimitIssues.join(' ');
     }
 
     const kidsFreeNote = kids > 0 ? ' (Kids 3–9 are free with qualifying packages.)' : '';

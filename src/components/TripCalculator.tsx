@@ -177,7 +177,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
     </div>
   );
 
-  const llIncludedCost = results.llMultiCost;
+  const llIncludedCost = results.llMultiCost + results.llSingleCost;
   const total = Math.max(1, results.totalCost);
   const pctTickets = Math.round((results.ticketsCost / total) * 100);
   const pctHotel = Math.round((results.hotelCost / total) * 100);
@@ -798,8 +798,13 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                 {results.llRecommendedDayCount} day{results.llRecommendedDayCount === 1 ? '' : 's'})
               </span>
               <span>
-                Group total: <strong className="mono">${results.llMultiCost.toLocaleString()}</strong>
+                Group total: <strong className="mono">${(results.llMultiCost + results.llSingleCost).toLocaleString()}</strong>
               </span>
+              {results.llSingleCost > 0 && (
+                <span style={{ width: '100%', color: 'var(--brand-navy)', fontWeight: 600 }}>
+                  Single Pass (${results.llSingleCost.toLocaleString()}): {results.llSingleDetails.join(' • ')}
+                </span>
+              )}
               {results.parkHopEnabled && (
                 <span style={{ width: '100%', color: 'var(--brand-navy)', fontWeight: 600 }}>
                   Park Hop active ({results.parkHopDays.join(' • ')}) — includes +${results.parkHopTicketAddOn.toLocaleString()} Park Hopper ticket add-on &amp; Park Hop Multi Pass pricing.

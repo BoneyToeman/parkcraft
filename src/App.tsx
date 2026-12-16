@@ -139,6 +139,7 @@ export function App() {
             initialPace={calcInputs.pace}
             checkInDate={calcInputs.checkInDate}
             parkDays={Math.min(10, Math.max(1, calcInputs.parkDays))}
+            partySize={Math.max(1, calcInputs.adults + calcInputs.kids)}
             hotelId={calcInputs.hotelId}
             hotelByNight={calcInputs.hotelByNight}
             selectedRestaurantIds={selectedRestaurantIds}

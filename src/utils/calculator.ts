@@ -1,4 +1,4 @@
-import { PARKS, type ResortId } from '../data/parks';
+import { ATTRACTIONS, PARKS, type ResortId } from '../data/parks';
 import { HOTELS, RESTAURANTS, type HotelOption, type RestaurantOption } from '../data/hotelsAndDining';
 import { analyzeDayCapacity } from './itinerary';
 
@@ -49,6 +49,7 @@ export interface CalcResults {
   llMultiPerPersonTotal: number;
   llMultiCost: number;
   llSingleCost: number;
+  llSingleDetails: string[];
   llRecommendedDayCount: number;
   llRecommendedDays: string[];
   extrasCost: number;
@@ -107,6 +108,35 @@ function getDateDemandTier(date: Date): DateDemandTier {
 function parseLocalDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, (m || 1) - 1, d || 1);
+}
+
+export function getSinglePassRidePrice(rideId: string, tier: DateDemandTier): number {
+  const highTier = ['mk-tron', 'hs-rise', 'ak-fop', 'dl-rise', 'dca-racers'];
+  if (highTier.includes(rideId)) {
+    return tier === 'peak' ? 25 : tier === 'value' ? 20 : 22;
+  }
+  return tier === 'peak' ? 22 : tier === 'value' ? 17 : 19;
+}
+
+export function getDayLlMultiPassRate(
+  resort: ResortId,
+  dateIso: string,
+  isParkHop: boolean
+): number {
+  const tier = getDateDemandTier(parseLocalDate(dateIso));
+  const base =
+    resort === 'wdw'
+      ? tier === 'value'
+        ? 22
+        : tier === 'regular'
+          ? 27
+          : 35
+      : tier === 'value'
+        ? 30
+        : tier === 'regular'
+          ? 32
+          : 36;
+  return isParkHop ? base + 5 : base;
 }
 
 export function calculateTrip(inputs: CalcInputs): CalcResults {
@@ -288,13 +318,37 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   // Park Hop Multi Pass uses the highest-tier park rate for the day
   const llMultiRatePerPersonDay = parkHopEnabled ? baseLlMultiRate + 5 : baseLlMultiRate;
 
+  const savedCalTyped = savedCalendar as Record<number, {
+    dateLabel?: string;
+    primaryParkId: string;
+    parkHop: boolean;
+    hopParkIds: string[];
+    arrivalTimeMin: number;
+    useLL: boolean;
+    selectedSinglePassIds?: string[];
+    minChildHeight: number;
+    selectedRides: string[];
+  }>;
+
   const llRecommendedDays: string[] = [];
   let llRecommendedDayCount = 0;
+  let llSinglePerPersonTotal = 0;
+  const llSingleDetails: string[] = [];
 
   if (plannedKeys.length > 0) {
     for (let idx = 0; idx < Math.min(10, parkDays); idx++) {
-      const dayPlan = savedCalendar[idx];
+      const dayPlan = savedCalTyped[idx];
       if (!dayPlan) continue;
+      const singleIds = dayPlan.selectedSinglePassIds ?? [];
+      for (const sId of singleIds) {
+        const ride = ATTRACTIONS.find((a) => a.id === sId);
+        if (ride) {
+          const price = getSinglePassRidePrice(sId, dominantTier);
+          llSinglePerPersonTotal += price;
+          const dateStr = dayPlan.dateLabel ? ` (${dayPlan.dateLabel})` : '';
+          llSingleDetails.push(`Day ${idx + 1}${dateStr}: ${ride.name} ($${price}/person)`);
+        }
+      }
       const cap = analyzeDayCapacity({
         primaryParkId: dayPlan.primaryParkId as any,
         parkHop: dayPlan.parkHop,
@@ -302,6 +356,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         arrivalTimeMin: dayPlan.arrivalTimeMin ?? 9 * 60,
         pace,
         useLightningLane: dayPlan.useLL ?? false,
+        selectedSinglePassIds: singleIds,
         minChildHeight: dayPlan.minChildHeight ?? 0,
         selectedRideIds: dayPlan.selectedRides ?? [],
       });
@@ -335,8 +390,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
 
   const llMultiPerPersonTotal = Math.round(llRecommendedDayCount * llMultiRatePerPersonDay);
   const llMultiCost = Math.round(totalGuests * llMultiPerPersonTotal);
-  const llSingleRate = dominantTier === 'peak' ? 22 : 17;
-  const llSingleCost = Math.round(totalGuests * Math.ceil(llRecommendedDayCount / 2) * llSingleRate);
+  const llSingleCost = Math.round(totalGuests * llSinglePerPersonTotal);
 
   const baseHoursSaved = dominantTier === 'peak' ? 3.5 : dominantTier === 'regular' ? 2.5 : 1.6;
   const paceFactor = pace === 'rope_drop' ? 0.95 : pace === 'standard' ? 1.1 : 1.15;
@@ -568,7 +622,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   }
 
   const extrasCost = Math.round(totalGuests * 25 * parkDays * 0.5);
-  const llIncluded = llMultiCost;
+  const llIncluded = llMultiCost + llSingleCost;
   const totalCost = ticketsCost + hotelCost + foodCost + llIncluded + extrasCost;
   const perPersonPerDay = Math.round(totalCost / Math.max(1, totalGuests * parkDays));
 
@@ -591,6 +645,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     llMultiPerPersonTotal,
     llMultiCost,
     llSingleCost,
+    llSingleDetails,
     llRecommendedDayCount,
     llRecommendedDays,
     extrasCost,

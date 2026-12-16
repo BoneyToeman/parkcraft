@@ -32,6 +32,7 @@ export interface ItineraryConfig {
   arrivalTimeMin: number;
   pace: PaceStyle;
   useLightningLane: boolean;
+  selectedSinglePassIds?: string[];
   minChildHeight: number;
   selectedRideIds: string[];
   selectedRestaurantIds?: string[];
@@ -258,8 +259,10 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
 
   rides.forEach((ride, idx) => {
     const isRopeDrop = idx === 0 && config.arrivalTimeMin <= openMin;
-    const sWait = getTimeOfDayWait(ride, standbyClock, false, isRopeDrop);
-    const lWait = getTimeOfDayWait(ride, llClock, true, isRopeDrop);
+    const hasSinglePass =
+      ride.llTier === 'single' && (config.selectedSinglePassIds?.includes(ride.id) ?? false);
+    const sWait = getTimeOfDayWait(ride, standbyClock, hasSinglePass, isRopeDrop);
+    const lWait = getTimeOfDayWait(ride, llClock, ride.llTier === 'multi' || hasSinglePass, isRopeDrop);
 
     standbyRideMin += sWait + ride.durationMin + walkBuffer;
     standbyClock += sWait + ride.durationMin + walkBuffer;
@@ -460,7 +463,12 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       const removeIdx = remaining.findIndex((r) => r.id === ride.id);
       remaining.splice(removeIdx, 1);
 
-      const waitMin = getTimeOfDayWait(ride, cursor, config.useLightningLane, isRopeDrop);
+      const singlePassSet = new Set(config.selectedSinglePassIds ?? []);
+      const rideUsesSinglePass = ride.llTier === 'single' && singlePassSet.has(ride.id);
+      const rideUsesMultiPass = ride.llTier === 'multi' && config.useLightningLane;
+      const rideUsesLL = !isRopeDrop && (rideUsesSinglePass || rideUsesMultiPass);
+
+      const waitMin = getTimeOfDayWait(ride, cursor, rideUsesLL, isRopeDrop);
       const blockMin = waitMin + ride.durationMin + walkBuffer;
 
       if (cursor + blockMin > showPrepMin) {
@@ -468,18 +476,13 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         continue;
       }
 
-      const useLL =
-        config.useLightningLane &&
-        !isRopeDrop &&
-        (ride.llTier === 'multi' || ride.llTier === 'single');
-
       const strategyTag: ItineraryItem['strategyTag'] = isRopeDrop
         ? 'Rope Drop'
-        : useLL
-          ? ride.llTier === 'single'
-            ? 'Single Pass'
-            : 'Lightning Lane'
-          : 'Standby';
+        : rideUsesSinglePass
+          ? 'Single Pass'
+          : rideUsesMultiPass
+            ? 'Lightning Lane'
+            : 'Standby';
 
       rawItems.push({
         uid: `ride-${ride.id}-${parkIdx}-${rideIdx}`,
@@ -563,7 +566,14 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   }
 
   return {
-    items: recalculateTimeline(rawItems, config.arrivalTimeMin, 0, parkCloseMin, config.useLightningLane),
+    items: recalculateTimeline(
+      rawItems,
+      config.arrivalTimeMin,
+      0,
+      parkCloseMin,
+      config.useLightningLane,
+      config.selectedSinglePassIds ?? []
+    ),
     removedAttractions,
   };
 }
@@ -590,10 +600,12 @@ export function recalculateTimeline(
   startMinute: number,
   delayMinutes: number,
   _parkCloseMin: number = 21 * 60 + 30,
-  useLL: boolean = false
+  useLL: boolean = false,
+  selectedSinglePassIds: string[] = []
 ): ItineraryItem[] {
   const walkBuffer = 12;
   let cursor = startMinute + delayMinutes;
+  const singlePassSet = new Set(selectedSinglePassIds);
 
   return items.map((item) => {
     if (item.fixedStartMin !== undefined) {
@@ -611,8 +623,12 @@ export function recalculateTimeline(
       const ride = ATTRACTIONS.find((a) => a.id === item.attractionId);
       if (ride) {
         const isRopeDrop = item.strategyTag === 'Rope Drop' && delayMinutes === 0 && computedStartMin <= 9 * 60 + 15;
-        updatedWait = getTimeOfDayWait(ride, computedStartMin, useLL, isRopeDrop);
-        updatedNote = getContextualRideNote(ride, computedStartMin, useLL, isRopeDrop);
+        const rideUsesLL =
+          !isRopeDrop &&
+          ((ride.llTier === 'multi' && useLL) ||
+            (ride.llTier === 'single' && (singlePassSet.has(ride.id) || item.strategyTag === 'Single Pass')));
+        updatedWait = getTimeOfDayWait(ride, computedStartMin, rideUsesLL, isRopeDrop);
+        updatedNote = getContextualRideNote(ride, computedStartMin, rideUsesLL, isRopeDrop);
       }
     }
 

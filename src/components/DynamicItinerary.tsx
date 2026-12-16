@@ -19,7 +19,7 @@ import { ATTRACTIONS, PARKS, type ParkId, type ResortId } from '../data/parks';
 import { HOTELS } from '../data/hotelsAndDining';
 import { getParkHopRoute } from '../data/transit';
 import { getInParkDirections } from '../data/inParkDirections';
-import type { PaceStyle } from '../utils/calculator';
+import { getDayLlMultiPassRate, type PaceStyle } from '../utils/calculator';
 import {
   analyzeDayCapacity,
   formatMinutes,
@@ -57,6 +57,7 @@ export interface SavedDayPlan {
   hopParkIds: ParkId[];
   arrivalTimeMin: number;
   useLL: boolean;
+  selectedSinglePassIds?: string[];
   minChildHeight: number;
   selectedRides: string[];
   items: ItineraryItem[];
@@ -68,6 +69,7 @@ interface DynamicItineraryProps {
   initialPace: PaceStyle;
   checkInDate: string;
   parkDays: number;
+  partySize?: number;
   hotelId: string;
   hotelByNight?: Record<number, string>;
   selectedRestaurantIds: string[];
@@ -127,6 +129,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   initialPace,
   checkInDate,
   parkDays,
+  partySize = 4,
   hotelId,
   hotelByNight,
   selectedRestaurantIds,
@@ -152,10 +155,23 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     initialDay0?.arrivalTimeMin ?? 9 * 60
   );
   const [useLL, setUseLL] = useState<boolean>(initialDay0?.useLL ?? false);
+  const [selectedSinglePassIds, setSelectedSinglePassIds] = useState<string[]>(
+    initialDay0?.selectedSinglePassIds ?? []
+  );
   const [minChildHeight, setMinChildHeight] = useState<number>(initialDay0?.minChildHeight ?? 0);
   const [selectedRides, setSelectedRides] = useState<string[]>(
     initialDay0?.selectedRides ?? DEFAULT_SELECTED[initialResort === 'wdw' ? 'mk' : 'dl']
   );
+
+  // Track changes per day so "Dismiss" hides unnecessary-LL alert until 3+ changes
+  const [planChangeCounts, setPlanChangeCounts] = useState<Record<number, number>>({});
+  const [dismissedLlAtCount, setDismissedLlAtCount] = useState<Record<number, number>>({});
+  const recordPlanChange = () => {
+    setPlanChangeCounts((prev) => ({
+      ...prev,
+      [activeDayIndex]: (prev[activeDayIndex] ?? 0) + 1,
+    }));
+  };
 
   // Live day-of controls
   const [delayMin, setDelayMin] = useState<number>(0);
@@ -172,6 +188,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         arrivalTimeMin: initialDay0.arrivalTimeMin,
         pace: initialPace,
         useLightningLane: initialDay0.useLL,
+        selectedSinglePassIds: initialDay0.selectedSinglePassIds ?? [],
         minChildHeight: initialDay0.minChildHeight,
         selectedRideIds: initialDay0.selectedRides,
         selectedRestaurantIds,
@@ -184,6 +201,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       arrivalTimeMin: 9 * 60,
       pace: initialPace,
       useLightningLane: false,
+      selectedSinglePassIds: [],
       minChildHeight: 0,
       selectedRideIds: DEFAULT_SELECTED[initialResort === 'wdw' ? 'mk' : 'dl'],
       selectedRestaurantIds,
@@ -216,6 +234,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           arrivalTimeMin,
           pace: initialPace,
           useLightningLane: useLL,
+          selectedSinglePassIds,
           minChildHeight,
           selectedRideIds: selectedRides,
           selectedRestaurantIds,
@@ -366,6 +385,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       hopParkIds,
       arrivalTimeMin,
       useLL,
+      selectedSinglePassIds,
       minChildHeight,
       selectedRides,
       items,
@@ -390,6 +410,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     hopParkIds,
     arrivalTimeMin,
     useLL,
+    selectedSinglePassIds,
     minChildHeight,
     selectedRides,
     items,
@@ -416,10 +437,11 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         arrivalTimeMin,
         pace: initialPace,
         useLightningLane: useLL,
+        selectedSinglePassIds,
         minChildHeight,
         selectedRideIds: selectedRides,
       }),
-    [parkId, parkHop, hopParkIds, arrivalTimeMin, initialPace, useLL, minChildHeight, selectedRides]
+    [parkId, parkHop, hopParkIds, arrivalTimeMin, initialPace, useLL, selectedSinglePassIds, minChildHeight, selectedRides]
   );
 
   const rebuildPlan = (overrides?: {
@@ -428,16 +450,23 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     hopParkIds?: ParkId[];
     arrivalTimeMin?: number;
     useLL?: boolean;
+    selectedSinglePassIds?: string[];
     minChildHeight?: number;
     selectedRides?: string[];
+    skipChangeCount?: boolean;
   }) => {
     const nextParkId = overrides?.parkId ?? parkId;
     const nextParkHop = overrides?.parkHop ?? parkHop;
     const nextHopIds = overrides?.hopParkIds ?? hopParkIds;
     const nextArrival = overrides?.arrivalTimeMin ?? arrivalTimeMin;
     const nextLL = overrides?.useLL ?? useLL;
+    const nextSinglePass = overrides?.selectedSinglePassIds ?? selectedSinglePassIds;
     const nextHeight = overrides?.minChildHeight ?? minChildHeight;
     const nextRides = overrides?.selectedRides ?? selectedRides;
+
+    if (!overrides?.skipChangeCount) {
+      recordPlanChange();
+    }
 
     setDelayMin(0);
     const generated = generateItinerary({
@@ -447,6 +476,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       arrivalTimeMin: nextArrival,
       pace: initialPace,
       useLightningLane: nextLL,
+      selectedSinglePassIds: nextSinglePass,
       minChildHeight: nextHeight,
       selectedRideIds: nextRides,
       selectedRestaurantIds,
@@ -454,6 +484,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     });
     setItems(generated.items);
     setRemovedAttractions(generated.removedAttractions);
+  };
+
+  const toggleSinglePass = (rideId: string) => {
+    const next = selectedSinglePassIds.includes(rideId)
+      ? selectedSinglePassIds.filter((id) => id !== rideId)
+      : [...selectedSinglePassIds, rideId];
+    setSelectedSinglePassIds(next);
+    rebuildPlan({ selectedSinglePassIds: next });
   };
 
   const clampArrivalForPark = (p: ParkId, currentArr: number): number => {
@@ -470,9 +508,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     setArrivalTimeMin(nextArr);
     setParkHop(false);
     setHopParkIds([]);
+    setSelectedSinglePassIds([]);
     const defs = DEFAULT_SELECTED[firstPark];
     setSelectedRides(defs);
-    rebuildPlan({ parkId: firstPark, parkHop: false, hopParkIds: [], arrivalTimeMin: nextArr, selectedRides: defs });
+    rebuildPlan({ parkId: firstPark, parkHop: false, hopParkIds: [], arrivalTimeMin: nextArr, selectedSinglePassIds: [], selectedRides: defs });
   };
 
   const handleParkChange = (p: ParkId) => {
@@ -485,8 +524,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       ...DEFAULT_SELECTED[p],
       ...nextHop.flatMap((hp) => DEFAULT_SELECTED[hp].slice(0, 3)),
     ];
+    const nextSingle = selectedSinglePassIds.filter((id) => defs.includes(id));
+    setSelectedSinglePassIds(nextSingle);
     setSelectedRides(defs);
-    rebuildPlan({ parkId: p, hopParkIds: nextHop, arrivalTimeMin: nextArr, selectedRides: defs });
+    rebuildPlan({ parkId: p, hopParkIds: nextHop, arrivalTimeMin: nextArr, selectedSinglePassIds: nextSingle, selectedRides: defs });
   };
 
   const toggleHopPark = (hp: ParkId) => {
@@ -503,42 +544,51 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       );
       nextRides = nextRides.filter((id) => !removedParkRideIds.has(id));
     }
+    const nextSingle = selectedSinglePassIds.filter((id) => nextRides.includes(id));
+    setSelectedSinglePassIds(nextSingle);
     setSelectedRides(nextRides);
-    rebuildPlan({ hopParkIds: nextHop, selectedRides: nextRides });
+    rebuildPlan({ hopParkIds: nextHop, selectedSinglePassIds: nextSingle, selectedRides: nextRides });
   };
 
   const toggleRideChip = (id: string) => {
     const next = selectedRides.includes(id)
       ? selectedRides.filter((r) => r !== id)
       : [...selectedRides, id];
+    const nextSingle = selectedSinglePassIds.filter((spId) => next.includes(spId));
+    setSelectedSinglePassIds(nextSingle);
     setSelectedRides(next);
-    rebuildPlan({ selectedRides: next });
+    rebuildPlan({ selectedSinglePassIds: nextSingle, selectedRides: next });
   };
 
   const applyDelay = (nextDelay: number) => {
     setDelayMin(nextDelay);
-    setItems((prev) => recalculateTimeline(prev, arrivalTimeMin, nextDelay, parkCloseMin, useLL));
+    setItems((prev) =>
+      recalculateTimeline(prev, arrivalTimeMin, nextDelay, parkCloseMin, useLL, selectedSinglePassIds)
+    );
   };
 
   const handleMove = (index: number, dir: -1 | 1) => {
+    recordPlanChange();
     setItems((prev) => {
       const target = index + dir;
       if (target < 0 || target >= prev.length) return prev;
       const copy = [...prev];
       const [moved] = copy.splice(index, 1);
       copy.splice(target, 0, moved);
-      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin, useLL);
+      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin, useLL, selectedSinglePassIds);
     });
   };
 
   const handleRemove = (uid: string) => {
+    recordPlanChange();
     setItems((prev) =>
       recalculateTimeline(
         prev.filter((i) => i.uid !== uid),
         arrivalTimeMin,
         delayMin,
         parkCloseMin,
-        useLL
+        useLL,
+        selectedSinglePassIds
       )
     );
   };
@@ -546,6 +596,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const handleAddCustom = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customTitle.trim()) return;
+    recordPlanChange();
     const newStop: Omit<ItineraryItem, 'computedStartMin'> = {
       uid: `custom-${Date.now()}`,
       kind: 'break',
@@ -562,7 +613,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const insertAt = Math.min(prev.length, 3);
       const copy = [...prev];
       copy.splice(insertAt, 0, { ...newStop, computedStartMin: 0 });
-      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin, useLL);
+      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin, useLL, selectedSinglePassIds);
     });
     setCustomTitle('');
     setShowAddForm(false);
@@ -574,12 +625,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     setDelayMin(0);
 
     if (saved) {
+      const nextSingle = saved.selectedSinglePassIds ?? [];
       setResort(saved.resort);
       setParkId(saved.primaryParkId);
       setParkHop(saved.parkHop);
       setHopParkIds(saved.hopParkIds);
       setArrivalTimeMin(saved.arrivalTimeMin);
       setUseLL(saved.useLL);
+      setSelectedSinglePassIds(nextSingle);
       setMinChildHeight(saved.minChildHeight);
       setSelectedRides(saved.selectedRides);
       const generated = generateItinerary({
@@ -589,6 +642,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         arrivalTimeMin: saved.arrivalTimeMin,
         pace: initialPace,
         useLightningLane: saved.useLL,
+        selectedSinglePassIds: nextSingle,
         minChildHeight: saved.minChildHeight,
         selectedRideIds: saved.selectedRides,
         selectedRestaurantIds,
@@ -606,6 +660,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       setHopParkIds([]);
       setArrivalTimeMin(9 * 60);
       setUseLL(false);
+      setSelectedSinglePassIds([]);
       setSelectedRides(defs);
       const generated = generateItinerary({
         primaryParkId: suggestedPark,
@@ -614,6 +669,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         arrivalTimeMin: 9 * 60,
         pace: initialPace,
         useLightningLane: false,
+        selectedSinglePassIds: [],
         minChildHeight,
         selectedRideIds: defs,
         selectedRestaurantIds,
@@ -1044,6 +1100,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   arrivalTimeMin,
                   pace: initialPace,
                   useLightningLane: true,
+                  selectedSinglePassIds,
                   minChildHeight,
                   selectedRideIds: selectedRides,
                   selectedRestaurantIds,
@@ -1088,11 +1145,36 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       {!llFitsAll && llFitsMore && ' Switching to Lightning Lane fits more of your must-do attractions.'}
                     </p>
                     {singlePassOptions.length > 0 && (
-                      <p style={{ margin: '0 0 6px', color: 'var(--brand-navy)', fontWeight: 600 }}>
-                        Single Pass Tip: Your plans can work with a Single Pass for{' '}
-                        <strong>{singlePassOptions.map((r) => r.name).join(' or ')}</strong> to
-                        cut out long standby waits.
-                      </p>
+                      <div style={{ margin: '0 0 8px' }}>
+                        <p style={{ margin: '0 0 6px', color: 'var(--brand-navy)', fontWeight: 600 }}>
+                          Single Pass Tip: Your plans can work with a Single Pass for{' '}
+                          <strong>{singlePassOptions.map((r) => r.name).join(' or ')}</strong> to
+                          cut out long standby waits.
+                        </p>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {singlePassOptions.map((spRide) => {
+                            const spActive = selectedSinglePassIds.includes(spRide.id);
+                            return (
+                              <button
+                                key={spRide.id}
+                                type="button"
+                                className="cta-secondary"
+                                style={{
+                                  padding: '5px 10px',
+                                  fontSize: '0.78rem',
+                                  background: spActive ? 'var(--brand-gold-soft)' : '#fff',
+                                  borderColor: spActive ? 'var(--brand-gold)' : 'var(--border-light)',
+                                  color: spActive ? 'var(--brand-gold)' : 'var(--ink-primary)',
+                                }}
+                                onClick={() => toggleSinglePass(spRide.id)}
+                              >
+                                <Zap size={12} />
+                                {spActive ? `Single Pass ON: ${spRide.name}` : `Single Pass: ${spRide.name}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     )}
                     <p style={{ margin: 0, fontSize: '0.81rem', color: 'var(--ink-secondary)' }}>
                       You can also try arriving earlier{!useLL ? ', switching to Lightning Lane,' : ''} or removing an attraction.
@@ -1115,57 +1197,101 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 </div>
               </div>
             );
-          })() : (
-            /* Dynamic Lightning Lane ROI Banner */
-            <div
-              className={`verdict-box ${capacity.llRecommended ? 'selective' : 'worth-it'}`}
-              style={{ marginBottom: 12 }}
-            >
-              <div className="verdict-header">
-                <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.92rem' }}>
-                  <Zap size={16} />
-                  Day Capacity &amp; Lightning Lane Check
-                </strong>
-                <span className="verdict-badge">
-                  {capacity.llRecommended ? 'Lightning Lane Worth It' : 'Fits on Standby'}
-                </span>
-              </div>
+          })() : (() => {
+            const currentChanges = planChangeCounts[activeDayIndex] ?? 0;
+            const dismissedAt = dismissedLlAtCount[activeDayIndex];
+            const showUnnecessaryLl =
+              useLL &&
+              !capacity.llRecommended &&
+              (dismissedAt === undefined || currentChanges - dismissedAt >= 3);
+            const dayLlCost =
+              getDayLlMultiPassRate(resort, activeDayIso, parkHop && hopParkIds.length > 0) *
+              partySize;
+
+            return (
+              /* Dynamic Lightning Lane ROI Banner */
               <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                }}
+                className={`verdict-box ${
+                  showUnnecessaryLl || capacity.llRecommended ? 'selective' : 'worth-it'
+                }`}
+                style={{ marginBottom: 12 }}
               >
-                <p
+                <div className="verdict-header">
+                  <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.92rem' }}>
+                    <Zap size={16} />
+                    Day Capacity &amp; Lightning Lane Check
+                  </strong>
+                  <span className="verdict-badge">
+                    {capacity.llRecommended ? 'Lightning Lane Worth It' : 'Fits on Standby'}
+                  </span>
+                </div>
+                <div
                   style={{
-                    margin: 0,
-                    fontSize: '0.85rem',
-                    color: 'var(--ink-primary)',
-                    flex: '1 1 300px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
                   }}
                 >
-                  {capacity.llBannerText}
-                </p>
-                {capacity.llRecommended && !useLL && (
-                  <button
-                    type="button"
-                    className="cta-secondary"
-                    style={{ background: '#fff', borderColor: 'var(--warning)' }}
-                    onClick={() => {
-                      setUseLL(true);
-                      rebuildPlan({ useLL: true });
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: '0.85rem',
+                      color: 'var(--ink-primary)',
+                      flex: '1 1 300px',
                     }}
                   >
-                    <Zap size={14} />
-                    Switch to Lightning Lane
-                  </button>
-                )}
+                    {showUnnecessaryLl
+                      ? `Your current plans are expected to work without Lightning Lane. Switch to Standby Only to save ($${dayLlCost.toFixed(2)}).`
+                      : capacity.llBannerText}
+                  </p>
+                  {capacity.llRecommended && !useLL && (
+                    <button
+                      type="button"
+                      className="cta-secondary"
+                      style={{ background: '#fff', borderColor: 'var(--warning)' }}
+                      onClick={() => {
+                        setUseLL(true);
+                        rebuildPlan({ useLL: true });
+                      }}
+                    >
+                      <Zap size={14} />
+                      Switch to Lightning Lane
+                    </button>
+                  )}
+                  {showUnnecessaryLl && (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="cta-secondary"
+                        style={{ background: '#fff', borderColor: 'var(--success)', color: 'var(--success)' }}
+                        onClick={() => {
+                          setUseLL(false);
+                          rebuildPlan({ useLL: false });
+                        }}
+                      >
+                        Switch to Standby
+                      </button>
+                      <button
+                        type="button"
+                        className="cta-secondary"
+                        style={{ background: '#fff' }}
+                        onClick={() =>
+                          setDismissedLlAtCount((prev) => ({
+                            ...prev,
+                            [activeDayIndex]: currentChanges,
+                          }))
+                        }
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Live 16-Day Weather Guidance Strip */}
           {weatherForecast ? (
@@ -1680,6 +1806,28 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   </div>
 
                   <div className="stop-actions">
+                    {item.kind === 'attraction' &&
+                      item.attractionId &&
+                      ATTRACTIONS.find((a) => a.id === item.attractionId)?.llTier === 'single' && (() => {
+                        const spId = item.attractionId!;
+                        const spActive = selectedSinglePassIds.includes(spId);
+                        return (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{
+                              background: spActive ? 'var(--brand-gold-soft)' : 'var(--bg-page)',
+                              borderColor: spActive ? 'var(--brand-gold)' : 'var(--border-light)',
+                              color: spActive ? 'var(--brand-gold)' : 'var(--ink-secondary)',
+                            }}
+                            onClick={() => toggleSinglePass(spId)}
+                            title={spActive ? 'Turn off Single Pass' : 'Turn on Single Pass'}
+                          >
+                            <Zap size={12} />
+                            {spActive ? 'Single Pass: ON' : 'Single Pass'}
+                          </button>
+                        );
+                      })()}
                     {(item.kind === 'attraction' ||
                       item.kind === 'transit' ||
                       item.kind === 'finale') &&

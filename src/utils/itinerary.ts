@@ -171,8 +171,8 @@ const ADJACENT_LANDS: Record<string, string[]> = {
   // Animal Kingdom
   Pandora: ['Africa'],
   Africa: ['Pandora', 'Asia'],
-  Asia: ['Africa', 'DinoLand / Theater'],
-  'DinoLand / Theater': ['Asia'],
+  Asia: ['Africa', 'Theater in the Wild'],
+  'Theater in the Wild': ['Asia'],
   // Disneyland
   'New Orleans Square': ['Adventureland', 'Fantasyland', "Galaxy's Edge"],
   Toontown: ['Fantasyland'],

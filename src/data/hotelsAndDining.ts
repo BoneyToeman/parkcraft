@@ -8,6 +8,7 @@ export interface HotelOption {
   baseNightlyRate: number; // Regular season weekday base rate
   earlyEntry: boolean;
   extendedEvening: boolean;
+  dlrLightningLanePerk?: boolean;
 }
 
 export interface RestaurantOption {
@@ -145,15 +146,16 @@ export const HOTELS: HotelOption[] = [
     extendedEvening: false,
   },
 
-  // Disneyland Resort
+  // Disneyland Resort (Early Entry ended Jan 5, 2026; replaced with 1 complimentary Lightning Lane Multi Pass attraction per stay)
   {
     id: 'dlr-grand-cal',
     resort: 'dlr',
     name: "Disney's Grand Californian Hotel & Spa",
     tier: 'Deluxe',
     baseNightlyRate: 745,
-    earlyEntry: true,
+    earlyEntry: false,
     extendedEvening: false,
+    dlrLightningLanePerk: true,
   },
   {
     id: 'dlr-disneyland-hotel',
@@ -161,8 +163,9 @@ export const HOTELS: HotelOption[] = [
     name: 'Disneyland Hotel',
     tier: 'Deluxe',
     baseNightlyRate: 565,
-    earlyEntry: true,
+    earlyEntry: false,
     extendedEvening: false,
+    dlrLightningLanePerk: true,
   },
   {
     id: 'dlr-pixar-place',
@@ -170,8 +173,9 @@ export const HOTELS: HotelOption[] = [
     name: 'Pixar Place Hotel',
     tier: 'Deluxe',
     baseNightlyRate: 475,
-    earlyEntry: true,
+    earlyEntry: false,
     extendedEvening: false,
+    dlrLightningLanePerk: true,
   },
   {
     id: 'dlr-offsite',
@@ -374,7 +378,7 @@ export const RESTAURANTS: RestaurantOption[] = [
     id: 'dlr-qs-cozy',
     resort: 'dlr',
     parkId: 'dca',
-    name: 'Cozy Cone Motel / Flo’s V8 Cafe',
+    name: "Flo's V8 Cafe",
     location: 'California Adventure (Cars Land)',
     category: 'quick',
     type: 'Quick Service',
@@ -446,15 +450,15 @@ export const RESTAURANTS: RestaurantOption[] = [
     id: 'wdw-akershus',
     resort: 'wdw',
     parkId: 'epcot',
-    name: 'Akershus Royal Banquet Hall (Princesses)',
+    name: 'Akershus Royal Banquet Hall (Lunch/Dinner)',
     location: 'EPCOT',
     category: 'table',
     type: 'Character',
     adultPrice: 69,
     kidPrice: 46,
     ddpIncluded: true,
-    ddpCredits: 1,
-    note: '1 Table-Service credit at breakfast; 2 credits at lunch/dinner.',
+    ddpCredits: 2,
+    note: 'Included on Dining Plan (2 Table-Service credits at lunch/dinner; breakfast is 1 credit).',
   },
   {
     id: 'wdw-lecellier',
@@ -545,7 +549,7 @@ export const RESTAURANTS: RestaurantOption[] = [
     location: 'Riviera Resort',
     category: 'table',
     type: 'Character',
-    adultPrice: 52,
+    adultPrice: 54,
     kidPrice: 33,
     ddpIncluded: true,
     ddpCredits: 1,

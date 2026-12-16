@@ -85,7 +85,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
         >
           {[
             'Full-day dynamic itineraries for all 6 WDW & Disneyland parks',
-            'Unlimited "Ride Down" swaps, Rain Mode & +15/+30/+60m live time-shifts',
+            'Unlimited "Ride Down" swaps, automatic weather routing & +15/+30/+60m live time-shifts',
             'Printable & mobile-ready PDF park-day cheat sheet',
             'Custom dining reservation & break insertion',
           ].map((feat) => (

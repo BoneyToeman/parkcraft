@@ -113,11 +113,25 @@ function parseLocalDate(iso: string): Date {
 }
 
 export function getSinglePassRidePrice(rideId: string, tier: DateDemandTier): number {
-  const highTier = ['mk-tron', 'hs-rise', 'ak-fop', 'dl-rise', 'dca-racers'];
-  if (highTier.includes(rideId)) {
-    return tier === 'peak' ? 25 : tier === 'value' ? 20 : 22;
+  if (rideId === 'dl-rise') {
+    return tier === 'peak' ? 35 : tier === 'value' ? 28 : 32;
   }
-  return tier === 'peak' ? 22 : tier === 'value' ? 17 : 19;
+  if (rideId === 'dca-racers') {
+    return tier === 'peak' ? 29 : tier === 'value' ? 22 : 26;
+  }
+  if (rideId === 'mk-tron' || rideId === 'hs-rise') {
+    return tier === 'peak' ? 25 : tier === 'value' ? 22 : 24;
+  }
+  if (rideId === 'ep-guardians') {
+    return tier === 'peak' ? 25 : tier === 'value' ? 21 : 23;
+  }
+  if (rideId === 'ak-fop') {
+    return tier === 'peak' ? 20 : tier === 'value' ? 17 : 18;
+  }
+  if (rideId === 'mk-sdmt') {
+    return tier === 'peak' ? 18 : tier === 'value' ? 15 : 16;
+  }
+  return tier === 'peak' ? 25 : tier === 'value' ? 18 : 22;
 }
 
 export function getDaySinglePassCost(
@@ -132,22 +146,26 @@ export function getDaySinglePassCost(
 export function getDayLlMultiPassRate(
   resort: ResortId,
   dateIso: string,
-  isParkHop: boolean
+  parkId?: string
 ): number {
   const tier = getDateDemandTier(parseLocalDate(dateIso));
-  const base =
-    resort === 'wdw'
-      ? tier === 'value'
-        ? 22
-        : tier === 'regular'
-          ? 27
-          : 35
-      : tier === 'value'
-        ? 30
-        : tier === 'regular'
-          ? 32
-          : 36;
-  return isParkHop ? base + 5 : base;
+  if (resort === 'dlr') {
+    // Disneyland Multi Pass covers both parks at one flat date-based rate (no Park Hop upcharge)
+    return tier === 'value' ? 32 : tier === 'regular' ? 35 : 39;
+  }
+  // Walt Disney World Multi Pass is priced by starting park & date (no extra charge to Park Hop)
+  switch (parkId) {
+    case 'mk':
+      return tier === 'value' ? 32 : tier === 'regular' ? 37 : 45;
+    case 'hs':
+      return tier === 'value' ? 27 : tier === 'regular' ? 32 : 39;
+    case 'epcot':
+      return tier === 'value' ? 24 : tier === 'regular' ? 28 : 37;
+    case 'ak':
+      return tier === 'value' ? 19 : tier === 'regular' ? 24 : 35;
+    default:
+      return tier === 'value' ? 26 : tier === 'regular' ? 30 : 39;
+  }
 }
 
 export function calculateTrip(inputs: CalcInputs): CalcResults {
@@ -183,6 +201,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
 
   let hotelCostRaw = 0;
   let ticketMultiplierSum = 0;
+  let hasOnSiteHotelStay = false;
 
   for (let i = 0; i < nights; i++) {
     const cur = new Date(start);
@@ -198,6 +217,9 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     const nightHotelId = hotelByNight?.[i] ?? hotelId;
     const nightHotel =
       HOTELS.find((h) => h.id === nightHotelId && h.resort === resort) ?? selectedHotel;
+    if (nightHotel.tier !== 'Off-Site') {
+      hasOnSiteHotelStay = true;
+    }
 
     const seasonHotelMult = tier === 'peak' ? 1.28 : tier === 'value' ? 0.86 : 1.0;
     const weekendHotelMult = isWeekend ? 1.12 : 1.0;
@@ -264,10 +286,10 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       const eventRate =
         resort === 'wdw'
           ? dominantTier === 'peak'
-            ? 199
+            ? 219
             : dominantTier === 'value'
               ? 169
-              : 179
+              : 189
           : dominantTier === 'peak'
             ? 189
             : dominantTier === 'value'
@@ -283,14 +305,20 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
 
   // Tickets (include Park Hopper + Special Event Ticket add-ons when selected in planner)
   const avgTicketDateMult = ticketMultiplierSum / nights;
-  const baseTicketAdult = resort === 'wdw' ? 148 : 139;
+  const baseTicketAdult = resort === 'wdw' ? 148 : 144;
   const multiDayDiscount = parkDays >= 5 ? 0.78 : parkDays >= 3 ? 0.88 : 1.0;
   const adultTicketPerDay = baseTicketAdult * avgTicketDateMult * multiDayDiscount;
   const kidTicketPerDay = adultTicketPerDay * 0.94;
   const baseTicketsCost = Math.round(
     parkDays * (adults * adultTicketPerDay + kids * kidTicketPerDay)
   );
-  const parkHopPerPerson = parkHopEnabled ? (resort === 'wdw' ? 75 : 65) : 0;
+  const parkHopPerPerson = parkHopEnabled
+    ? parkDays >= 4
+      ? 105
+      : parkDays >= 2
+        ? 95
+        : 75
+    : 0;
   const parkHopTicketAddOn = Math.round(totalGuests * parkHopPerPerson);
   const ticketsCost = baseTicketsCost + parkHopTicketAddOn + specialEventCost;
 
@@ -303,6 +331,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const nonDdpRestaurants = selectedAll.filter((r) => !r.ddpIncluded);
 
   const totalQuickVisits = selectedQuickService.reduce((sum, r) => sum + getCount(r.id), 0);
+  const totalTableVisits = selectedTableService.reduce((sum, r) => sum + getCount(r.id), 0);
 
   // Table Service out-of-pocket (~18% tax & gratuity)
   const tableServiceCashCost = Math.round(
@@ -310,6 +339,15 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * 1.18,
       0
     )
+  );
+
+  const ddpEligibleTsCashCost = Math.round(
+    selectedTableService
+      .filter((r) => r.ddpIncluded)
+      .reduce(
+        (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * 1.18,
+        0
+      )
   );
 
   const nonDdpCashCost = Math.round(
@@ -335,21 +373,9 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const snacksCashCost = Math.round(foodDays * snacksPerDay * totalGuests * 7.5);
   const foodCost = tableServiceCashCost + quickServiceCashCost + snacksCashCost;
 
-  // Lightning Lane Multi Pass + Single Pass (evaluated per planned day!)
-  const baseLlMultiRate =
-    resort === 'wdw'
-      ? dominantTier === 'value'
-        ? 22
-        : dominantTier === 'regular'
-          ? 27
-          : 35
-      : dominantTier === 'value'
-        ? 30
-        : dominantTier === 'regular'
-          ? 32
-          : 36;
-  // Park Hop Multi Pass uses the highest-tier park rate for the day
-  const llMultiRatePerPersonDay = parkHopEnabled ? baseLlMultiRate + 5 : baseLlMultiRate;
+  // Lightning Lane Multi Pass + Single Pass (evaluated per planned day, priced by starting park & date — NO Park Hop surcharge)
+  const defaultParkForResort = resort === 'wdw' ? 'mk' : 'dl';
+  const defaultLlRate = getDayLlMultiPassRate(resort, checkInDate, defaultParkForResort);
 
   const savedCalTyped = savedCalendar as Record<number, {
     dateLabel?: string;
@@ -367,17 +393,23 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const llRecommendedDays: string[] = [];
   let llRecommendedDayCount = 0;
   let llSinglePerPersonTotal = 0;
+  let llMultiPerPersonTotal = 0;
   const llSingleDetails: string[] = [];
 
   if (plannedKeys.length > 0) {
     for (let idx = 0; idx < Math.min(10, parkDays); idx++) {
       const dayPlan = savedCalTyped[idx];
       if (!dayPlan) continue;
+      const dayDateObj = new Date(start);
+      dayDateObj.setDate(start.getDate() + idx);
+      const dayIso = `${dayDateObj.getFullYear()}-${String(dayDateObj.getMonth() + 1).padStart(2, '0')}-${String(dayDateObj.getDate()).padStart(2, '0')}`;
+      const dayTier = getDateDemandTier(dayDateObj);
+
       const singleIds = dayPlan.selectedSinglePassIds ?? [];
       for (const sId of singleIds) {
         const ride = ATTRACTIONS.find((a) => a.id === sId);
         if (ride) {
-          const price = getSinglePassRidePrice(sId, dominantTier);
+          const price = getSinglePassRidePrice(sId, dayTier);
           llSinglePerPersonTotal += price;
           const dateStr = dayPlan.dateLabel ? ` (${dayPlan.dateLabel})` : '';
           llSingleDetails.push(`Day ${idx + 1}${dateStr}: ${ride.name} ($${price}/person)`);
@@ -401,9 +433,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
           .filter(Boolean)
           .join(' → ');
         const dateStr = dayPlan.dateLabel ? ` (${dayPlan.dateLabel})` : '';
-        const dayRate = dayPlan.parkHop && (dayPlan.hopParkIds?.length ?? 0) > 0
-          ? baseLlMultiRate + 5
-          : baseLlMultiRate;
+        const dayRate = getDayLlMultiPassRate(resort, dayIso, dayPlan.primaryParkId);
+        llMultiPerPersonTotal += dayRate;
         llRecommendedDays.push(`Day ${idx + 1}${dateStr}: ${parkNames} ($${dayRate}/person LL Multi Pass)`);
       }
     }
@@ -421,9 +452,11 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         llRecommendedDays.push(`Day ${i + 1}`);
       }
     }
+    llMultiPerPersonTotal = Math.round(llRecommendedDayCount * defaultLlRate);
   }
 
-  const llMultiPerPersonTotal = Math.round(llRecommendedDayCount * llMultiRatePerPersonDay);
+  const llMultiRatePerPersonDay =
+    llRecommendedDayCount > 0 ? Math.round(llMultiPerPersonTotal / llRecommendedDayCount) : defaultLlRate;
   const llMultiCost = Math.round(totalGuests * llMultiPerPersonTotal);
   const llSingleCost = Math.round(totalGuests * llSinglePerPersonTotal);
 
@@ -457,9 +490,10 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     llReason = `Your dates fall in a lower-crowd window. Save by arriving 30 min before opening on Standby Only.`;
   }
 
-  // Disney Dining Plans Comparison (WDW — 2026 vs 2027+ rules)
+  // Disney Dining Plans Comparison (WDW — 2026 vs 2027+ rules, requires on-site WDW Resort stay)
   const tripYear = start.getFullYear();
   const is2027OrLater = tripYear >= 2027;
+  const kidsFreeEligible = resort === 'wdw' && tripYear === 2026 && hasOnSiteHotelStay;
   const standardPlanName = is2027OrLater ? 'Table-Service Dining Plan' : 'Disney Dining Plan';
   const deluxePlanName = 'Deluxe Table-Service Dining Plan';
 
@@ -468,7 +502,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     0
   );
   const ddpQuickCreditsNeeded = totalQuickVisits;
-  const ddpCreditsIncluded = resort === 'wdw' ? nights : 0;
+  const ddpCreditsIncluded = resort === 'wdw' && hasOnSiteHotelStay ? nights : 0;
 
   let diningPlanCost = 0;
   let diningPlanTotalWithNonDdp = 0;
@@ -485,16 +519,21 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     diningPlanVerdict = 'Pay Out of Pocket';
     diningPlanNote =
       'Disneyland does not offer a Dining Plan—your food total reflects paying out of pocket for your chosen restaurants and mobile-order meals.';
+  } else if (!hasOnSiteHotelStay) {
+    diningPlanVerdict = 'Pay Out of Pocket';
+    diningPlanNote =
+      'Disney Dining Plans (and the 2026 Kids 3–9 Free Dining offer) require staying at an eligible on-property Walt Disney World Resort hotel. Because you selected an off-property hotel, you will pay out of pocket for all meals.';
   } else {
     const avgTsMealCost =
-      selectedTableService.length > 0
-        ? tableServiceCashCost / Math.max(1, ddpTableCreditsNeeded)
+      ddpTableCreditsNeeded > 0
+        ? ddpEligibleTsCashCost / ddpTableCreditsNeeded
         : 58 * totalGuests;
     const avgQsMealCost = adults * 17.5 + kids * 11;
 
     const totalSnacksPerPerson = foodDays * snacksPerDay;
 
-    // Kids 3-9 are free with qualifying packages (kidRate = 0)
+    // 2026: Kids 3-9 are free on Quick-Service ($60.47/adult) & Disney Dining Plan ($98.59/adult) with qualifying on-site package.
+    // 2027+: Kids Eat Free promo ends; kids 3-9 pay child rates on all 3 plans (QS $62.78/$25.82, TS $99.87/$31.94, Deluxe $163.01/$46.85).
     const tiers: Array<{
       id: DiningPlanTierResult['id'];
       name: string;
@@ -507,8 +546,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       {
         id: 'quick_service',
         name: 'Quick-Service Dining Plan',
-        adultRate: 59.14,
-        kidRate: 0,
+        adultRate: is2027OrLater ? 62.78 : 60.47,
+        kidRate: kidsFreeEligible ? 0 : 25.82,
         tableCredits: 0,
         quickCredits: nights * 2,
         snackCredits: nights,
@@ -516,8 +555,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       {
         id: 'standard',
         name: standardPlanName,
-        adultRate: 97.7,
-        kidRate: 0,
+        adultRate: is2027OrLater ? 99.87 : 98.59,
+        kidRate: kidsFreeEligible ? 0 : 31.94,
         tableCredits: nights,
         quickCredits: nights,
         snackCredits: nights,
@@ -528,8 +567,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       tiers.push({
         id: 'plus',
         name: deluxePlanName,
-        adultRate: 144.0,
-        kidRate: 0,
+        adultRate: 163.01,
+        kidRate: 46.85,
         tableCredits: nights * 2,
         quickCredits: nights,
         snackCredits: nights,
@@ -609,7 +648,12 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       tooManyRestaurantsReason = overLimitIssues.join(' ');
     }
 
-    const kidsFreeNote = kids > 0 ? ' (Kids 3–9 are free with qualifying packages.)' : '';
+    const kidsPolicyNote =
+      kids > 0
+        ? kidsFreeEligible
+          ? ' (Kids 3–9 are free on 2026 Quick-Service & Disney Dining Plan packages with an eligible Disney Resort stay.)'
+          : ' (Kids 3–9 pay the 2027+ child dining plan rate—the 2026 Kids Eat Free promo ended Dec 31, 2026.)'
+        : '';
     const diff = foodCost - bestPlan.effectiveTotal;
 
     if (diff >= 50) {
@@ -619,7 +663,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       recommendedDiningEffectiveTotal = bestPlan.effectiveTotal;
       diningPlanNote = `Purchase the ${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()} package${
         bestPlan.extraCashCost > 0 ? ` + $${bestPlan.extraCashCost.toLocaleString()} out-of-pocket meals` : ''
-      }) to save ~$${diff.toLocaleString()} vs. paying all cash.${kidsFreeNote}`;
+      }) to save ~$${diff.toLocaleString()} vs. paying all cash.${kidsPolicyNote}`;
     } else if (diff >= -60) {
       diningPlanVerdict = 'Close Call';
       recommendedDiningName = bestPlan.name;
@@ -627,7 +671,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       recommendedDiningEffectiveTotal = bestPlan.effectiveTotal;
       diningPlanNote = `${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()}) is within $${Math.abs(
         diff
-      )} of paying out of pocket ($${foodCost.toLocaleString()}).${kidsFreeNote}`;
+      )} of paying out of pocket ($${foodCost.toLocaleString()}).${kidsPolicyNote}`;
     } else {
       diningPlanVerdict = 'Pay Out of Pocket';
       recommendedDiningName = 'Pay Out of Pocket';
@@ -635,7 +679,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       recommendedDiningEffectiveTotal = foodCost;
       diningPlanNote = `Paying out of pocket ($${foodCost.toLocaleString()}) saves ~$${Math.abs(
         diff
-      ).toLocaleString()} compared to the ${bestPlan.name} ($${bestPlan.effectiveTotal.toLocaleString()}).${kidsFreeNote}`;
+      ).toLocaleString()} compared to the ${bestPlan.name} ($${bestPlan.effectiveTotal.toLocaleString()}).${kidsPolicyNote}`;
     }
 
     // Clearly warn if Quick-Service Dining Plan is recommended while Table-Service restaurants are selected
@@ -652,7 +696,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
             .join(', ')}), using ${ddpTableCreditsNeeded} Table-Service credits—more than the ${standardPlanName}'s ${nights} credit(s).`
         : `Why ${deluxePlanName} is needed: Your ${ddpTableCreditsNeeded} Table-Service credits exceed the ${standardPlanName}'s 1 credit/night (${nights} credits).`;
     } else if (bestPlan.id === 'standard' && ddpTableCreditsNeeded > 0) {
-      premiumTierReason = `Why ${standardPlanName} is needed over Quick-Service: Your plan includes ${selectedTableService.length} Table-Service / Character meal(s) (${ddpTableCreditsNeeded} credits), which are not covered by the Quick-Service Dining Plan.`;
+      premiumTierReason = `Why ${standardPlanName} is needed over Quick-Service: Your plan includes ${totalTableVisits} Table-Service / Character visit(s) (${ddpTableCreditsNeeded} credits), which are not covered by the Quick-Service Dining Plan.`;
     }
   }
 

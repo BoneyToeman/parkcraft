@@ -289,9 +289,9 @@ const ATTRACTION_DIRECTIONS: Record<string, InParkDirectionGuide> = {
   'ak-nemo': {
     landmarkDetail: 'Flame Tree Barbecue will be behind you across the bridge.',
     steps: [
-      'Walk past the Tree of Life toward Asia and DinoLand U.S.A.',
-      'Follow the walkway past the DinoLand archway.',
-      'The Theater in the Wild is on your left just before the bridge to Asia.',
+      'Walk past the Tree of Life on Discovery Island toward Asia.',
+      'Follow the main pathway past the Discovery Island bridge.',
+      'The Theater in the Wild is on your right just before entering Asia.',
     ],
   },
 

@@ -597,11 +597,29 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                   <span className="stepper-label" style={{ display: 'block' }}>
                     Kids (3–9)
                   </span>
-                  {inputs.resort === 'wdw' && (
-                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--success)' }}>
-                      Free on Dining Plans
-                    </span>
-                  )}
+                  {inputs.resort === 'wdw' && (() => {
+                    const checkInYear = Number(inputs.checkInDate.slice(0, 4) || 2026);
+                    const isOffsite = results.selectedHotel.tier === 'Off-Site';
+                    if (isOffsite) {
+                      return (
+                        <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+                          No Dining Plan (off-site)
+                        </span>
+                      );
+                    }
+                    if (checkInYear >= 2027) {
+                      return (
+                        <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+                          Child DDP rate applies in 2027+
+                        </span>
+                      );
+                    }
+                    return (
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--success)' }}>
+                        Free on 2026 Dining Plans
+                      </span>
+                    );
+                  })()}
                 </div>
                 <div className="stepper-controls">
                   <button
@@ -757,7 +775,11 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               <span className="mono">${results.avgHotelNightly}/night</span>
               {!showSplitStay && (
                 <>
-                  {results.selectedHotel.earlyEntry ? ' • Includes 30m Early Entry' : ' • No Early Entry'}
+                  {results.selectedHotel.earlyEntry
+                    ? ' • Includes 30m Early Entry'
+                    : results.selectedHotel.dlrLightningLanePerk
+                      ? ' • Includes 1 LL Multi Pass entry/stay (no Early Entry)'
+                      : ' • No Early Entry'}
                   {results.selectedHotel.extendedEvening ? ' • Includes Extended Evening Hours' : ''}
                 </>
               )}
@@ -1063,7 +1085,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               )}
               {results.parkHopEnabled && (
                 <span style={{ width: '100%', color: 'var(--brand-navy)', fontWeight: 600 }}>
-                  Park Hop active ({results.parkHopDays.join(' • ')}) — includes +${results.parkHopTicketAddOn.toLocaleString()} Park Hopper ticket add-on &amp; Park Hop Multi Pass pricing.
+                  Park Hop active ({results.parkHopDays.join(' • ')}) — includes +${results.parkHopTicketAddOn.toLocaleString()} Park Hopper ticket add-on (Multi Pass works across hopped parks at no extra fee).
                 </span>
               )}
             </div>

@@ -116,10 +116,15 @@ function getArrivalOptions(
       : schedule?.closeMin ?? getParkCloseMin(parkId);
   const latestArrivalMin = effectiveClose - 120;
 
-  const opts: Array<{ min: number; label: string }> = [
-    { min: earlyMin, label: `${formatMinutes(earlyMin)} (Early Entry — 30m prior)` },
-    { min: openMin, label: `${formatMinutes(openMin)} (Standard Open)` },
-  ];
+  const hasWdwEarlyEntry =
+    parkId === 'mk' || parkId === 'epcot' || parkId === 'hs' || parkId === 'ak';
+
+  const opts: Array<{ min: number; label: string }> = hasWdwEarlyEntry
+    ? [
+        { min: earlyMin, label: `${formatMinutes(earlyMin)} (Early Entry — 30m prior)` },
+        { min: openMin, label: `${formatMinutes(openMin)} (Standard Open)` },
+      ]
+    : [{ min: openMin, label: `${formatMinutes(openMin)} (Standard Open)` }];
 
   for (let m = openMin + 30; m <= latestArrivalMin; m += m < 11 * 60 ? 30 : 60) {
     opts.push({ min: m, label: formatMinutes(m) });
@@ -1118,12 +1123,17 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     fontSize: '0.76rem',
                     marginTop: 6,
                     fontWeight: 600,
-                    color: activeHotel.earlyEntry ? 'var(--success)' : 'var(--ink-muted)',
+                    color:
+                      activeHotel.earlyEntry || activeHotel.dlrLightningLanePerk
+                        ? 'var(--success)'
+                        : 'var(--ink-muted)',
                   }}
                 >
                   {activeHotel.earlyEntry
                     ? `✓ Early Entry included with ${activeHotel.name} (30 min before open)`
-                    : `Early Entry not included with ${activeHotel.name}`}
+                    : activeHotel.dlrLightningLanePerk
+                      ? `✓ 1 Lightning Lane Multi Pass entry/stay included with ${activeHotel.name} (Disneyland Early Entry ended Jan 2026)`
+                      : `Early Entry not included with ${activeHotel.name}`}
                 </div>
               );
             })()}
@@ -1934,7 +1944,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       const llRatePerPerson = getDayLlMultiPassRate(
                         resort,
                         activeDayIso,
-                        parkHop && hopParkIds.length > 0
+                        parkId
                       );
                       const llSavedMin = Math.max(
                         0,
@@ -2121,7 +2131,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               dismissedAt === undefined || currentChanges - dismissedAt >= 3;
 
             const dayLlCost =
-              getDayLlMultiPassRate(resort, activeDayIso, parkHop && hopParkIds.length > 0) *
+              getDayLlMultiPassRate(resort, activeDayIso, parkId) *
               partySize;
 
             // Check if Standby needs Single Pass(es) or already has Single Pass(es) enabled
@@ -2242,7 +2252,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     const llRatePerPerson = getDayLlMultiPassRate(
                       resort,
                       activeDayIso,
-                      parkHop && hopParkIds.length > 0
+                      parkId
                     );
                     const llSavedMin = Math.max(
                       0,

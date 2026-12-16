@@ -554,7 +554,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Utensils size={16} />
                 {inputs.resort === 'wdw'
-                  ? '3-Tier Dining Plan vs. Pay Out of Pocket'
+                  ? 'Dining Plan vs. Pay Out of Pocket'
                   : 'Dining & Food Breakdown'}
               </strong>
               <span className="verdict-badge">{results.diningPlanVerdict}</span>

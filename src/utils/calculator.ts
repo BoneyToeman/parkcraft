@@ -337,7 +337,12 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     llReason = `Your dates fall in a lower-crowd window. Save by arriving 30 min before opening on Standby Only.`;
   }
 
-  // 3 Disney Dining Plans Comparison (WDW)
+  // Disney Dining Plans Comparison (WDW — 2026 vs 2027+ rules)
+  const tripYear = start.getFullYear();
+  const is2027OrLater = tripYear >= 2027;
+  const standardPlanName = is2027OrLater ? 'Table-Service Dining Plan' : 'Disney Dining Plan';
+  const deluxePlanName = 'Deluxe Table-Service Dining Plan';
+
   const ddpTableCreditsNeeded = selectedTableService.reduce(
     (sum, r) => sum + getCount(r.id) * r.ddpCredits,
     0
@@ -367,6 +372,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         : 58 * totalGuests;
     const avgQsMealCost = adults * 17.5 + kids * 11;
 
+    // Kids 3-9 are free with qualifying packages (kidRate = 0)
     const tiers: Array<{
       id: DiningPlanTierResult['id'];
       name: string;
@@ -377,29 +383,32 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     }> = [
       {
         id: 'quick_service',
-        name: 'Disney Quick-Service Dining Plan',
+        name: 'Quick-Service Dining Plan',
         adultRate: 59.14,
-        kidRate: 24.71,
+        kidRate: 0,
         tableCredits: 0,
         quickCredits: nights * 2,
       },
       {
         id: 'standard',
-        name: 'Disney Dining Plan (Standard)',
+        name: standardPlanName,
         adultRate: 97.7,
-        kidRate: 30.56,
+        kidRate: 0,
         tableCredits: nights,
         quickCredits: nights,
       },
-      {
-        id: 'plus',
-        name: 'Disney Dining Plan Plus',
-        adultRate: 144.0,
-        kidRate: 45.0,
-        tableCredits: nights * 2,
-        quickCredits: nights,
-      },
     ];
+
+    if (is2027OrLater) {
+      tiers.push({
+        id: 'plus',
+        name: deluxePlanName,
+        adultRate: 144.0,
+        kidRate: 0,
+        tableCredits: nights * 3,
+        quickCredits: 0,
+      });
+    }
 
     tiers.forEach((tier) => {
       const packageCost = Math.round(nights * (adults * tier.adultRate + kids * tier.kidRate));
@@ -427,29 +436,39 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
 
     const bestPlan = [...diningPlanOptions].sort((a, b) => a.effectiveTotal - b.effectiveTotal)[0];
     const standardPlan = diningPlanOptions.find((t) => t.id === 'standard')!;
-    const plusPlan = diningPlanOptions.find((t) => t.id === 'plus')!;
+    const deluxePlan = diningPlanOptions.find((t) => t.id === 'plus');
 
     diningPlanCost = standardPlan.packageCost;
     diningPlanTotalWithNonDdp = bestPlan.effectiveTotal;
 
+    const maxTableCredits = is2027OrLater ? nights * 3 : nights;
+    const maxTierName = is2027OrLater ? deluxePlanName : standardPlanName;
+
     // Check if user selected too many restaurants
-    if (ddpTableCreditsNeeded > nights * 2) {
-      tooManyRestaurantsReason = `Your selected restaurants require ${ddpTableCreditsNeeded} Table-Service credits, which exceeds even the highest Disney Dining Plan Plus limit (${nights * 2} credits for a ${nights}-night stay). Remove ${ddpTableCreditsNeeded - nights * 2} credit(s) or pay out of pocket for the extra meals.`;
+    if (ddpTableCreditsNeeded > maxTableCredits) {
+      tooManyRestaurantsReason = `Your selected restaurants require ${ddpTableCreditsNeeded} Table-Service credits, which exceeds the ${maxTierName} limit (${maxTableCredits} credits for a ${nights}-night stay). Remove ${ddpTableCreditsNeeded - maxTableCredits} credit(s) or pay out of pocket for the extra meals.`;
     } else if (totalQuickVisits > nights * 2) {
       tooManyRestaurantsReason = `You selected ${totalQuickVisits} Quick-Service visits, which exceeds the maximum ${nights * 2} Quick-Service credits included in a ${nights}-night stay.`;
-    } else if (ddpTableCreditsNeeded > nights && plusPlan.effectiveTotal > foodCost) {
-      tooManyRestaurantsReason = `Your ${ddpTableCreditsNeeded} Table-Service credits exceed the Standard Dining Plan (${nights} credits for ${nights} nights). Upgrading to Dining Plan Plus ($${plusPlan.packageCost.toLocaleString()}) costs $${(plusPlan.effectiveTotal - foodCost).toLocaleString()} more than paying out of pocket ($${foodCost.toLocaleString()}).`;
+    } else if (
+      is2027OrLater &&
+      deluxePlan &&
+      ddpTableCreditsNeeded > nights &&
+      deluxePlan.effectiveTotal > foodCost
+    ) {
+      tooManyRestaurantsReason = `Your ${ddpTableCreditsNeeded} Table-Service credits exceed the ${standardPlanName} (${nights} credits for ${nights} nights). Upgrading to the ${deluxePlanName} ($${deluxePlan.packageCost.toLocaleString()}) costs $${(deluxePlan.effectiveTotal - foodCost).toLocaleString()} more than paying out of pocket ($${foodCost.toLocaleString()}).`;
     }
 
+    const kidsFreeNote = kids > 0 ? ' (Kids 3–9 are free with qualifying packages.)' : '';
     const diff = foodCost - bestPlan.effectiveTotal;
+
     if (diff >= 50) {
       diningPlanVerdict = 'Worth It';
       recommendedDiningName = bestPlan.name;
       recommendedDiningPackageCost = bestPlan.packageCost;
       recommendedDiningEffectiveTotal = bestPlan.effectiveTotal;
       diningPlanNote = `Purchase the ${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()} package${
-        bestPlan.extraCashCost > 0 ? ` + $${bestPlan.extraCashCost.toLocaleString()} non-plan/extra cash` : ''
-      }) to save ~$${diff.toLocaleString()} vs. paying out of pocket.`;
+        bestPlan.extraCashCost > 0 ? ` + $${bestPlan.extraCashCost.toLocaleString()} out-of-pocket meals` : ''
+      }) to save ~$${diff.toLocaleString()} vs. paying all cash.${kidsFreeNote}`;
     } else if (diff >= -60) {
       diningPlanVerdict = 'Close Call';
       recommendedDiningName = bestPlan.name;
@@ -457,7 +476,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       recommendedDiningEffectiveTotal = bestPlan.effectiveTotal;
       diningPlanNote = `${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()}) is within $${Math.abs(
         diff
-      )} of paying out of pocket ($${foodCost.toLocaleString()}).`;
+      )} of paying out of pocket ($${foodCost.toLocaleString()}).${kidsFreeNote}`;
     } else {
       diningPlanVerdict = 'Pay Out of Pocket';
       recommendedDiningName = 'Pay Out of Pocket';
@@ -465,20 +484,24 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       recommendedDiningEffectiveTotal = foodCost;
       diningPlanNote = `Paying out of pocket ($${foodCost.toLocaleString()}) saves ~$${Math.abs(
         diff
-      ).toLocaleString()} compared to the lowest-cost ${bestPlan.name} ($${bestPlan.effectiveTotal.toLocaleString()}).`;
+      ).toLocaleString()} compared to the ${bestPlan.name} ($${bestPlan.effectiveTotal.toLocaleString()}).${kidsFreeNote}`;
     }
 
-    // Explain why a more premium tier is needed if applicable
-    if (bestPlan.id === 'plus') {
+    // Clearly warn if Quick-Service Dining Plan is recommended while Table-Service restaurants are selected
+    if (bestPlan.id === 'quick_service' && selectedTableService.length > 0) {
+      premiumTierReason = `Note: Your Table-Service selection(s) (${selectedTableService
+        .map((r) => r.name)
+        .join(', ')}) are NOT included in the Quick-Service Dining Plan—you would pay ~$${tableServiceCashCost.toLocaleString()} out of pocket for those meals.`;
+    } else if (bestPlan.id === 'plus') {
       const hasTwoCreditMeal = selectedTableService.some((r) => r.ddpCredits === 2);
       premiumTierReason = hasTwoCreditMeal
-        ? `Why Dining Plan Plus is needed: You selected 2-credit Signature/Castle dining (${selectedTableService
+        ? `Why ${deluxePlanName} is needed: You selected 2-credit Signature/Castle dining (${selectedTableService
             .filter((r) => r.ddpCredits === 2)
             .map((r) => r.name)
-            .join(', ')}), using ${ddpTableCreditsNeeded} Table-Service credits—more than the Standard plan's ${nights} credit(s).`
-        : `Why Dining Plan Plus is needed: Your ${ddpTableCreditsNeeded} Table-Service credits exceed the Standard plan's 1 credit/night (${nights} credits).`;
+            .join(', ')}), using ${ddpTableCreditsNeeded} Table-Service credits—more than the ${standardPlanName}'s ${nights} credit(s).`
+        : `Why ${deluxePlanName} is needed: Your ${ddpTableCreditsNeeded} Table-Service credits exceed the ${standardPlanName}'s 1 credit/night (${nights} credits).`;
     } else if (bestPlan.id === 'standard' && ddpTableCreditsNeeded > 0) {
-      premiumTierReason = `Why Standard Dining Plan is needed over Quick-Service: Your plan includes ${selectedTableService.length} Table-Service / Character meal(s) (${ddpTableCreditsNeeded} credits), which are not covered by the Quick-Service Dining Plan.`;
+      premiumTierReason = `Why ${standardPlanName} is needed over Quick-Service: Your plan includes ${selectedTableService.length} Table-Service / Character meal(s) (${ddpTableCreditsNeeded} credits), which are not covered by the Quick-Service Dining Plan.`;
     }
   }
 

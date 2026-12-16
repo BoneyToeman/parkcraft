@@ -237,15 +237,12 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
     ? [config.primaryParkId, ...config.hopParkIds.filter((id) => id !== config.primaryParkId)]
     : [config.primaryParkId];
 
-  const parkCloseMin = Math.max(
-    ...activeParks.map((id) => {
-      const sched = config.parkSchedules?.[id];
-      if (config.hasSpecialEventTicket && sched?.specialEvent) {
-        return sched.specialEvent.endMin;
-      }
-      return sched?.closeMin ?? getParkCloseMin(id);
-    })
-  );
+  const finalParkId = activeParks[activeParks.length - 1];
+  const finalSched = config.parkSchedules?.[finalParkId];
+  const parkCloseMin =
+    config.hasSpecialEventTicket && finalSched?.specialEvent
+      ? finalSched.specialEvent.endMin
+      : finalSched?.closeMin ?? getParkCloseMin(finalParkId);
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const availableMinutes = Math.max(60, effectiveEndMin - config.arrivalTimeMin);
 
@@ -322,15 +319,11 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
     : [config.primaryParkId];
 
   const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
-  const parkCloseMin = Math.max(
-    ...activeParks.map((id) => {
-      const sched = config.parkSchedules?.[id];
-      if (config.hasSpecialEventTicket && sched?.specialEvent) {
-        return sched.specialEvent.endMin;
-      }
-      return sched?.closeMin ?? getParkCloseMin(id);
-    })
-  );
+  const finalSched = config.parkSchedules?.[finalPark.id];
+  const parkCloseMin =
+    config.hasSpecialEventTicket && finalSched?.specialEvent
+      ? finalSched.specialEvent.endMin
+      : finalSched?.closeMin ?? getParkCloseMin(finalPark.id);
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const showStartMin = getNighttimeShowMin(finalPark.id);
   const includesNightShow =

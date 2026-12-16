@@ -864,7 +864,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
               <div className="legend-item">
                 <span>
                   <span className="legend-dot" style={{ background: '#60a5fa' }} />
-                  Tickets ({inputs.parkDays}d{results.parkHopEnabled ? ` + Park Hop +$${results.parkHopTicketAddOn.toLocaleString()}` : ''})
+                  Tickets ({inputs.parkDays}d{results.parkHopEnabled ? ` + Park Hop +$${results.parkHopTicketAddOn.toLocaleString()}` : ''}{results.specialEventCost > 0 ? ` + Special Event +$${results.specialEventCost.toLocaleString()}` : ''})
                 </span>
                 <span className="mono">${results.ticketsCost.toLocaleString()}</span>
               </div>

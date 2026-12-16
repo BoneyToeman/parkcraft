@@ -300,14 +300,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         setHasSpecialEventTicket(false);
       }
 
-      const liveClose = Math.max(
-        ...parksToFetch.map((id) => {
-          const s = nextSchedules[id];
-          if (nextSpecialActive && s?.specialEvent) return s.specialEvent.endMin;
-          return s?.closeMin ?? getParkCloseMin(id);
-        })
-      );
-      const staticClose = Math.max(...parksToFetch.map(getParkCloseMin));
+      const finalParkId = parksToFetch[parksToFetch.length - 1];
+      const finalSched = nextSchedules[finalParkId];
+      const liveClose =
+        nextSpecialActive && finalSched?.specialEvent
+          ? finalSched.specialEvent.endMin
+          : finalSched?.closeMin ?? getParkCloseMin(finalParkId);
+      const staticClose = getParkCloseMin(finalParkId);
       if (departureTimeMin >= staticClose || departureTimeMin > liveClose) {
         setDepartureTimeMin(liveClose);
       }
@@ -519,19 +518,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   );
 
   const resortParks = useMemo(() => PARKS.filter((p) => p.resort === resort), [resort]);
-  const parkCloseMin = useMemo(
-    () =>
-      Math.max(
-        ...activeParks.map((id) => {
-          const sched = parkSchedules[id];
-          if (hasSpecialEventTicket && sched?.specialEvent) {
-            return sched.specialEvent.endMin;
-          }
-          return sched?.closeMin ?? getParkCloseMin(id);
-        })
-      ),
-    [activeParks, parkSchedules, hasSpecialEventTicket]
-  );
+  const parkCloseMin = useMemo(() => {
+    const finalParkId = activeParks[activeParks.length - 1];
+    const sched = parkSchedules[finalParkId];
+    if (hasSpecialEventTicket && sched?.specialEvent) {
+      return sched.specialEvent.endMin;
+    }
+    return sched?.closeMin ?? getParkCloseMin(finalParkId);
+  }, [activeParks, parkSchedules, hasSpecialEventTicket]);
 
   const capacity = useMemo(
     () =>
@@ -1158,13 +1152,12 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   onClick={() => {
                     const nextSpecial = !hasSpecialEventTicket;
                     setHasSpecialEventTicket(nextSpecial);
-                    const nextClose = Math.max(
-                      ...activeParks.map((id) => {
-                        const s = parkSchedules[id];
-                        if (nextSpecial && s?.specialEvent) return s.specialEvent.endMin;
-                        return s?.closeMin ?? getParkCloseMin(id);
-                      })
-                    );
+                    const finalId = activeParks[activeParks.length - 1];
+                    const finalS = parkSchedules[finalId];
+                    const nextClose =
+                      nextSpecial && finalS?.specialEvent
+                        ? finalS.specialEvent.endMin
+                        : finalS?.closeMin ?? getParkCloseMin(finalId);
                     const nextDep = nextSpecial ? nextClose : Math.min(departureTimeMin, nextClose);
                     setDepartureTimeMin(nextDep);
                     rebuildPlan({
@@ -1978,26 +1971,52 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           : `Closes ${formatMinutes(sched.closeMin)}`}
                       </span>
                     </div>
-                    <p style={{ margin: 0, fontSize: '0.83rem', color: 'var(--ink-primary)' }}>
-                      {hasSpecialEventTicket ? (
-                        <>
-                          Your <strong>{sched.specialEvent.label}</strong> ticket is active! Your
-                          plan extends through{' '}
-                          <strong>{formatMinutes(sched.specialEvent.endMin)}</strong>.
-                        </>
-                      ) : (
-                        <>
-                          Disney&apos;s calendar shows <strong>{pName}</strong> closes early at{' '}
-                          <strong>{formatMinutes(sched.closeMin)}</strong> on {sched.dateIso} due
-                          to <strong>{sched.specialEvent.label}</strong> (
-                          {formatMinutes(sched.specialEvent.startMin)} –{' '}
-                          {formatMinutes(sched.specialEvent.endMin)}). Regular guests must exit by{' '}
-                          {formatMinutes(sched.closeMin)}; select{' '}
-                          <strong>Special Event Ticket ({sched.specialEvent.label})</strong> under
-                          Ticket Type if you are attending the event.
-                        </>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <p style={{ margin: 0, fontSize: '0.83rem', color: 'var(--ink-primary)', flex: '1 1 280px' }}>
+                        {hasSpecialEventTicket ? (
+                          <>
+                            Your <strong>{sched.specialEvent.label}</strong> ticket is active! Your
+                            plan extends through{' '}
+                            <strong>{formatMinutes(sched.specialEvent.endMin)}</strong>.
+                          </>
+                        ) : (
+                          <>
+                            Disney&apos;s calendar shows <strong>{pName}</strong> closes early at{' '}
+                            <strong>{formatMinutes(sched.closeMin)}</strong> on {sched.dateIso} due
+                            to <strong>{sched.specialEvent.label}</strong> (
+                            {formatMinutes(sched.specialEvent.startMin)} –{' '}
+                            {formatMinutes(sched.specialEvent.endMin)}). Regular guests must exit by{' '}
+                            {formatMinutes(sched.closeMin)}.
+                          </>
+                        )}
+                      </p>
+                      {!hasSpecialEventTicket && (
+                        <button
+                          type="button"
+                          className="cta-secondary"
+                          style={{ background: '#fff', borderColor: 'var(--warning)' }}
+                          onClick={() => {
+                            const eventEnd = sched.specialEvent!.endMin;
+                            setHasSpecialEventTicket(true);
+                            setDepartureTimeMin(eventEnd);
+                            rebuildPlan({
+                              hasSpecialEventTicket: true,
+                              departureTimeMin: eventEnd,
+                            });
+                          }}
+                        >
+                          + Add Special Event Ticket
+                        </button>
                       )}
-                    </p>
+                    </div>
                   </div>
                 )}
 

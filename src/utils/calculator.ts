@@ -40,6 +40,8 @@ export interface CalcResults {
   parkHopEnabled: boolean;
   parkHopDays: string[];
   parkHopTicketAddOn: number;
+  specialEventCost: number;
+  specialEventDays: string[];
   hotelCost: number;
   tableServiceCashCost: number;
   quickServiceCashCost: number;
@@ -228,6 +230,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     parkHop: boolean;
     hopParkIds: string[];
     arrivalTimeMin: number;
+    hasSpecialEventTicket?: boolean;
     useLL: boolean;
     minChildHeight: number;
     selectedRides: string[];
@@ -244,6 +247,9 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     .filter((k) => !Number.isNaN(k) && k >= 0 && k < Math.min(10, parkDays));
 
   const parkHopDays: string[] = [];
+  const specialEventDays: string[] = [];
+  let specialEventPerPersonTotal = 0;
+
   for (const idx of plannedKeys) {
     const dayPlan = savedCalendar[idx];
     if (dayPlan?.parkHop && (dayPlan.hopParkIds?.length ?? 0) > 0) {
@@ -254,10 +260,28 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       const dateStr = dayPlan.dateLabel ? ` (${dayPlan.dateLabel})` : '';
       parkHopDays.push(`Day ${idx + 1}${dateStr}: ${parkNames}`);
     }
+    if (dayPlan?.hasSpecialEventTicket) {
+      const eventRate =
+        resort === 'wdw'
+          ? dominantTier === 'peak'
+            ? 199
+            : dominantTier === 'value'
+              ? 169
+              : 179
+          : dominantTier === 'peak'
+            ? 189
+            : dominantTier === 'value'
+              ? 159
+              : 169;
+      specialEventPerPersonTotal += eventRate;
+      const dateStr = dayPlan.dateLabel ? ` (${dayPlan.dateLabel})` : '';
+      specialEventDays.push(`Day ${idx + 1}${dateStr} ($${eventRate}/person)`);
+    }
   }
   const parkHopEnabled = parkHopDays.length > 0;
+  const specialEventCost = Math.round(totalGuests * specialEventPerPersonTotal);
 
-  // Tickets (include Park Hopper add-on when any planned day uses Park Hop)
+  // Tickets (include Park Hopper + Special Event Ticket add-ons when selected in planner)
   const avgTicketDateMult = ticketMultiplierSum / nights;
   const baseTicketAdult = resort === 'wdw' ? 148 : 139;
   const multiDayDiscount = parkDays >= 5 ? 0.78 : parkDays >= 3 ? 0.88 : 1.0;
@@ -268,7 +292,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   );
   const parkHopPerPerson = parkHopEnabled ? (resort === 'wdw' ? 75 : 65) : 0;
   const parkHopTicketAddOn = Math.round(totalGuests * parkHopPerPerson);
-  const ticketsCost = baseTicketsCost + parkHopTicketAddOn;
+  const ticketsCost = baseTicketsCost + parkHopTicketAddOn + specialEventCost;
 
   // Selected Quick Service & Table Service must-haves (with visit counts)
   const selectedAll = RESTAURANTS.filter(
@@ -647,6 +671,8 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     parkHopEnabled,
     parkHopDays,
     parkHopTicketAddOn,
+    specialEventCost,
+    specialEventDays,
     hotelCost,
     tableServiceCashCost,
     quickServiceCashCost,

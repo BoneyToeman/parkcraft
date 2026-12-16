@@ -4,13 +4,20 @@ import {
   ArrowUp,
   Calendar,
   Clock,
+  Cloud,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
   CloudSun,
   ExternalLink,
   MapPin,
+  Moon,
   Navigation,
   Plus,
   Printer,
   RotateCcw,
+  Sun,
+  Sunset,
   Trash2,
   X,
   Zap,
@@ -31,9 +38,11 @@ import {
   type ItineraryItem,
 } from '../utils/itinerary';
 import {
+  describeWeatherCode,
   fetchParkWeather,
   getWeatherAdviceForStop,
   type DayWeatherForecast,
+  type WeatherKind,
 } from '../utils/weather';
 import {
   fetchParkScheduleForDate,
@@ -2147,32 +2156,146 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             );
           })()}
 
-          {/* Live 16-Day Weather Guidance Strip */}
-          {weatherForecast ? (
-            <div
-              className="card no-print"
-              style={{
-                marginBottom: 12,
-                padding: '10px 14px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 8,
-                background: '#f8fafc',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem' }}>
-                <CloudSun size={17} color="var(--brand-blue)" />
-                <span>
-                  <strong>Live Weather:</strong> {weatherForecast.summary}
-                </span>
+          {/* Live 16-Day Weather App Card */}
+          {weatherForecast ? (() => {
+            const heroDesc = describeWeatherCode(weatherForecast.currentWeatherCode);
+            const gradientByKind: Record<WeatherKind, string> = {
+              clear: 'linear-gradient(135deg, #1d6fe8 0%, #3b8ef3 55%, #63b0ff 100%)',
+              'partly-cloudy': 'linear-gradient(135deg, #2768c8 0%, #4889dc 55%, #73aee8 100%)',
+              cloudy: 'linear-gradient(135deg, #4b5d78 0%, #647896 55%, #8296b2 100%)',
+              fog: 'linear-gradient(135deg, #56657a 0%, #718196 55%, #8fa0b5 100%)',
+              rain: 'linear-gradient(135deg, #243752 0%, #364e6e 55%, #4d698c 100%)',
+              storm: 'linear-gradient(135deg, #1c273b 0%, #2d3d59 55%, #435778 100%)',
+            };
+            const renderWeatherIcon = (kind: WeatherKind, hour: number, size: number) => {
+              const isNight = hour >= 19 || hour < 6;
+              if (kind === 'clear') {
+                return isNight ? <Moon size={size} color="#fef08a" /> : <Sun size={size} color="#fde047" />;
+              }
+              if (kind === 'partly-cloudy') {
+                return isNight ? <Cloud size={size} color="#e2e8f0" /> : <CloudSun size={size} color="#fde68a" />;
+              }
+              if (kind === 'cloudy') return <Cloud size={size} color="#e2e8f0" />;
+              if (kind === 'fog') return <CloudFog size={size} color="#cbd5e1" />;
+              if (kind === 'rain') return <CloudRain size={size} color="#bae6fd" />;
+              return <CloudLightning size={size} color="#fde047" />;
+            };
+            const slotHours = [9, 12, 15, 18, 21];
+            const formatSlotHour = (h: number) => {
+              const period = h >= 12 ? 'PM' : 'AM';
+              const h12 = h % 12 === 0 ? 12 : h % 12;
+              return `${h12} ${period}`;
+            };
+
+            return (
+              <div
+                className="no-print"
+                style={{
+                  marginBottom: 12,
+                  padding: '14px 16px',
+                  borderRadius: 16,
+                  background: gradientByKind[heroDesc.kind],
+                  color: '#fff',
+                  boxShadow: '0 8px 22px rgba(24, 62, 124, 0.18)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <div style={{ fontSize: '2.4rem', fontWeight: 300, lineHeight: 1, letterSpacing: '-0.03em' }}>
+                      {weatherForecast.currentTempF}°
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.92rem', fontWeight: 600, letterSpacing: '0.01em' }}>
+                        {weatherForecast.locationName}
+                      </div>
+                      <div style={{ fontSize: '0.82rem', opacity: 0.92, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span>{weatherForecast.currentCondition}</span>
+                        <span>•</span>
+                        <span>
+                          H:{weatherForecast.highTempF}° L:{weatherForecast.lowTempF}°
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    {weatherForecast.sunsetTime && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '5px 10px',
+                          borderRadius: 999,
+                          background: 'rgba(255, 255, 255, 0.16)',
+                          backdropFilter: 'blur(6px)',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        <Sunset size={15} color="#fde047" />
+                        <span>Sunset {weatherForecast.sunsetTime}</span>
+                      </div>
+                    )}
+                    {renderWeatherIcon(heroDesc.kind, 13, 28)}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 12,
+                    paddingTop: 10,
+                    borderTop: '1px solid rgba(255, 255, 255, 0.22)',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+                    gap: 8,
+                  }}
+                >
+                  {slotHours.map((h) => {
+                    const slot = weatherForecast.hourly[h];
+                    if (!slot) return null;
+                    const desc = describeWeatherCode(slot.weatherCode);
+                    const isNightClear = (h >= 19 || h < 6) && slot.weatherCode <= 1;
+                    const condLabel = isNightClear ? 'Clear' : desc.label;
+                    return (
+                      <div
+                        key={h}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 4,
+                          padding: '6px 4px',
+                          borderRadius: 10,
+                          background: 'rgba(255, 255, 255, 0.1)',
+                          textAlign: 'center',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.72rem', fontWeight: 600, opacity: 0.9 }}>
+                          {formatSlotHour(h)}
+                        </span>
+                        {renderWeatherIcon(desc.kind, h, 18)}
+                        <span style={{ fontSize: '0.7rem', opacity: 0.88, lineHeight: 1.15 }}>
+                          {condLabel}
+                        </span>
+                        <span style={{ fontSize: '0.88rem', fontWeight: 600 }}>
+                          {slot.tempF}°
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                16-day hourly forecast for {weatherForecast.dateIso}
-              </span>
-            </div>
-          ) : (
+            );
+          })() : (
             <div
               className="no-print"
               style={{

@@ -7,19 +7,51 @@ export interface HourlyWeather {
   weatherCode: number;
 }
 
+export type WeatherKind = 'clear' | 'partly-cloudy' | 'cloudy' | 'fog' | 'rain' | 'storm';
+
 export interface DayWeatherForecast {
   resort: ResortId;
+  locationName: string;
   dateIso: string;
   summary: string;
   highTempF: number;
+  lowTempF: number;
+  currentTempF: number;
+  currentWeatherCode: number;
+  currentCondition: string;
+  sunsetTime: string | null;
   maxPrecipProb: number;
   hourly: Record<number, HourlyWeather>;
 }
 
-const COORDS: Record<ResortId, { lat: number; lon: number; label: string }> = {
-  wdw: { lat: 28.3852, lon: -81.5639, label: 'Orlando (WDW)' },
-  dlr: { lat: 33.8121, lon: -117.919, label: 'Anaheim (Disneyland)' },
+const COORDS: Record<ResortId, { lat: number; lon: number; label: string; city: string }> = {
+  wdw: { lat: 28.3852, lon: -81.5639, label: 'Orlando (WDW)', city: 'Orlando, FL' },
+  dlr: { lat: 33.8121, lon: -117.919, label: 'Anaheim (Disneyland)', city: 'Anaheim, CA' },
 };
+
+export function describeWeatherCode(code: number): { label: string; kind: WeatherKind } {
+  if (code === 0) return { label: 'Sunny', kind: 'clear' };
+  if (code === 1) return { label: 'Mostly Clear', kind: 'clear' };
+  if (code === 2) return { label: 'Partly Cloudy', kind: 'partly-cloudy' };
+  if (code === 3) return { label: 'Cloudy', kind: 'cloudy' };
+  if (code === 45 || code === 48) return { label: 'Foggy', kind: 'fog' };
+  if ((code >= 51 && code <= 57) || (code >= 61 && code <= 67) || (code >= 80 && code <= 82)) {
+    if (code >= 63 || code === 81 || code === 82) return { label: 'Rain', kind: 'rain' };
+    return { label: 'Light Rain', kind: 'rain' };
+  }
+  if (code >= 95) return { label: 'Thunderstorms', kind: 'storm' };
+  return { label: 'Partly Cloudy', kind: 'partly-cloudy' };
+}
+
+function formatIsoTime12h(isoDateTime: string | undefined): string | null {
+  if (!isoDateTime || isoDateTime.length < 16) return null;
+  const hh = Number(isoDateTime.slice(11, 13));
+  const mm = Number(isoDateTime.slice(14, 16));
+  if (Number.isNaN(hh) || Number.isNaN(mm)) return null;
+  const period = hh >= 12 ? 'PM' : 'AM';
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${h12}:${String(mm).padStart(2, '0')} ${period}`;
+}
 
 function buildSummary(label: string, highTempF: number, maxPrecipProb: number): string {
   const rainNote =
@@ -43,10 +75,10 @@ export async function fetchParkWeather(
   resort: ResortId,
   targetDateIso: string
 ): Promise<DayWeatherForecast | null> {
-  const { lat, lon, label } = COORDS[resort];
+  const { lat, lon, label, city } = COORDS[resort];
 
   try {
-    const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,precipitation_probability,weathercode&temperature_unit=fahrenheit&timezone=auto&forecast_days=16`;
+    const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,precipitation_probability,weathercode&daily=sunset&temperature_unit=fahrenheit&timezone=auto&forecast_days=16`;
     const res = await fetch(forecastUrl);
     if (!res.ok) return null;
 
@@ -55,6 +87,8 @@ export async function fetchParkWeather(
     const temps: number[] = data?.hourly?.temperature_2m ?? [];
     const precips: number[] = data?.hourly?.precipitation_probability ?? [];
     const codes: number[] = data?.hourly?.weathercode ?? [];
+    const dailyTimes: string[] = data?.daily?.time ?? [];
+    const dailySunsets: string[] = data?.daily?.sunset ?? [];
 
     const hasTargetDate = times.some((t) => t.startsWith(targetDateIso));
     if (!hasTargetDate) {
@@ -63,6 +97,7 @@ export async function fetchParkWeather(
 
     const hourly: Record<number, HourlyWeather> = {};
     let highTempF = -999;
+    let lowTempF = 999;
     let maxPrecipProb = 0;
 
     times.forEach((t, idx) => {
@@ -72,18 +107,35 @@ export async function fetchParkWeather(
       const precipProb = Math.round(precips[idx] ?? 0);
       const weatherCode = codes[idx] ?? 0;
       hourly[hour] = { hour, tempF, precipProb, weatherCode };
+      if (tempF > highTempF) highTempF = tempF;
+      if (tempF < lowTempF) lowTempF = tempF;
       if (hour >= 8 && hour <= 22) {
-        if (tempF > highTempF) highTempF = tempF;
         if (precipProb > maxPrecipProb) maxPrecipProb = precipProb;
       }
     });
 
     if (highTempF === -999) highTempF = 75;
+    if (lowTempF === 999) lowTempF = 60;
+
+    const middaySlot = hourly[13] ?? hourly[12] ?? hourly[14] ?? Object.values(hourly)[0];
+    const currentTempF = middaySlot?.tempF ?? highTempF;
+    const currentWeatherCode = middaySlot?.weatherCode ?? 0;
+    const currentCondition = describeWeatherCode(currentWeatherCode).label;
+
+    const sunsetIdx = dailyTimes.findIndex((d) => d === targetDateIso);
+    const sunsetTime = sunsetIdx >= 0 ? formatIsoTime12h(dailySunsets[sunsetIdx]) : null;
+
     return {
       resort,
+      locationName: city,
       dateIso: targetDateIso,
       summary: buildSummary(label, highTempF, maxPrecipProb),
       highTempF,
+      lowTempF,
+      currentTempF,
+      currentWeatherCode,
+      currentCondition,
+      sunsetTime,
       maxPrecipProb,
       hourly,
     };

@@ -3,6 +3,7 @@ import { RESTAURANTS, type RestaurantOption } from '../data/hotelsAndDining';
 import { getParkHopRoute } from '../data/transit';
 import type { PaceStyle } from './calculator';
 import { isWeatherHarshAtTime, type DayWeatherForecast } from './weather';
+import type { DayParkSchedule } from './parkHours';
 
 export interface ItineraryItem {
   uid: string;
@@ -38,6 +39,7 @@ export interface ItineraryConfig {
   selectedRideIds: string[];
   selectedRestaurantIds?: string[];
   weatherForecast?: DayWeatherForecast | null;
+  parkSchedules?: Partial<Record<ParkId, DayParkSchedule>>;
 }
 
 export interface GeneratedItinerary {
@@ -234,7 +236,9 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
     ? [config.primaryParkId, ...config.hopParkIds.filter((id) => id !== config.primaryParkId)]
     : [config.primaryParkId];
 
-  const parkCloseMin = Math.max(...activeParks.map(getParkCloseMin));
+  const parkCloseMin = Math.max(
+    ...activeParks.map((id) => config.parkSchedules?.[id]?.closeMin ?? getParkCloseMin(id))
+  );
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const availableMinutes = Math.max(60, effectiveEndMin - config.arrivalTimeMin);
 
@@ -257,7 +261,9 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
   let standbyRideMin = 0;
   let llRideMin = 0;
 
-  const openMin = parseTimeToMin(PARKS.find((p) => p.id === config.primaryParkId)!.typicalOpen);
+  const openMin =
+    config.parkSchedules?.[config.primaryParkId]?.openMin ??
+    parseTimeToMin(PARKS.find((p) => p.id === config.primaryParkId)!.typicalOpen);
 
   rides.forEach((ride, idx) => {
     const isRopeDrop = idx === 0 && config.arrivalTimeMin <= openMin;
@@ -309,14 +315,18 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
     : [config.primaryParkId];
 
   const finalPark = PARKS.find((p) => p.id === activeParks[activeParks.length - 1])!;
-  const parkCloseMin = Math.max(...activeParks.map(getParkCloseMin));
+  const parkCloseMin = Math.max(
+    ...activeParks.map((id) => config.parkSchedules?.[id]?.closeMin ?? getParkCloseMin(id))
+  );
   const effectiveEndMin = Math.min(parkCloseMin, config.departureTimeMin ?? parkCloseMin);
   const showStartMin = getNighttimeShowMin(finalPark.id);
   const includesNightShow =
     config.arrivalTimeMin <= showStartMin && effectiveEndMin >= showStartMin + 25;
   const showPrepMin = includesNightShow ? showStartMin - 25 : effectiveEndMin;
 
-  const openMin = parseTimeToMin(primaryPark.typicalOpen);
+  const openMin =
+    config.parkSchedules?.[config.primaryParkId]?.openMin ??
+    parseTimeToMin(primaryPark.typicalOpen);
   const isEarlyArrival = config.arrivalTimeMin <= openMin;
   const walkBuffer = 12;
 

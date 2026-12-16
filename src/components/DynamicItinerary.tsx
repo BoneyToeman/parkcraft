@@ -36,6 +36,10 @@ import {
   type DayWeatherForecast,
 } from '../utils/weather';
 import {
+  fetchParkScheduleForDate,
+  type DayParkSchedule,
+} from '../utils/parkHours';
+import {
   formatDistanceToPark,
   getAppleMapsWalkingUrl,
   getDistanceAndWalk,
@@ -88,11 +92,14 @@ const DEFAULT_SELECTED: Record<ParkId, string[]> = {
   dca: ['dca-racers', 'dca-guardians', 'dca-incredicoaster', 'dca-web', 'dca-soarin', 'dca-midway'],
 };
 
-function getArrivalOptions(parkId: ParkId): Array<{ min: number; label: string }> {
+function getArrivalOptions(
+  parkId: ParkId,
+  schedule?: DayParkSchedule
+): Array<{ min: number; label: string }> {
   const parkInfo = PARKS.find((p) => p.id === parkId)!;
-  const openMin = parseTimeToMin(parkInfo.typicalOpen);
-  const earlyMin = openMin - 30;
-  const latestArrivalMin = getParkCloseMin(parkId) - 120;
+  const openMin = schedule?.openMin ?? parseTimeToMin(parkInfo.typicalOpen);
+  const earlyMin = schedule?.earlyEntryMin ?? openMin - 30;
+  const latestArrivalMin = (schedule?.closeMin ?? getParkCloseMin(parkId)) - 120;
 
   const opts: Array<{ min: number; label: string }> = [
     { min: earlyMin, label: `${formatMinutes(earlyMin)} (Early Entry — 30m prior)` },
@@ -241,8 +248,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   );
   const [showSwitchRemoved, setShowSwitchRemoved] = useState<boolean>(false);
 
-  // Real-time weather forecast
+  // Real-time weather forecast & live Disney park calendar
   const [weatherForecast, setWeatherForecast] = useState<DayWeatherForecast | null>(null);
+  const [parkSchedules, setParkSchedules] = useState<Partial<Record<ParkId, DayParkSchedule>>>({});
   const activeDayIso = useMemo(
     () => getDayDateIso(checkInDate, activeDayIndex),
     [checkInDate, activeDayIndex]
@@ -267,6 +275,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           selectedRideIds: selectedRides,
           selectedRestaurantIds,
           weatherForecast: data,
+          parkSchedules,
         });
         setItems(adapted.items);
         setRemovedAttractions(adapted.removedAttractions);
@@ -277,6 +286,59 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resort, activeDayIso]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const parksToFetch = parkHop
+      ? [parkId, ...hopParkIds.filter((id) => id !== parkId)]
+      : [parkId];
+
+    Promise.all(
+      parksToFetch.map(async (pId) => [pId, await fetchParkScheduleForDate(pId, activeDayIso)] as const)
+    ).then((entries) => {
+      if (cancelled) return;
+      const nextSchedules: Partial<Record<ParkId, DayParkSchedule>> = {};
+      for (const [pId, sched] of entries) {
+        if (sched) nextSchedules[pId] = sched;
+      }
+      setParkSchedules(nextSchedules);
+
+      const liveClose = Math.max(
+        ...parksToFetch.map((id) => nextSchedules[id]?.closeMin ?? getParkCloseMin(id))
+      );
+      const staticClose = Math.max(...parksToFetch.map(getParkCloseMin));
+      const nextDep =
+        departureTimeMin >= staticClose || departureTimeMin > liveClose
+          ? liveClose
+          : departureTimeMin;
+      if (nextDep !== departureTimeMin) {
+        setDepartureTimeMin(nextDep);
+      }
+
+      const adapted = generateItinerary({
+        primaryParkId: parkId,
+        parkHop,
+        hopParkIds,
+        arrivalTimeMin,
+        departureTimeMin: nextDep,
+        pace: initialPace,
+        useLightningLane: useLL,
+        selectedSinglePassIds,
+        minChildHeight,
+        selectedRideIds: selectedRides,
+        selectedRestaurantIds,
+        weatherForecast,
+        parkSchedules: nextSchedules,
+      });
+      setItems(adapted.items);
+      setRemovedAttractions(adapted.removedAttractions);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parkId, parkHop, hopParkIds, activeDayIso]);
 
   // Live browser GPS tracking
   const [gpsEnabled, setGpsEnabled] = useState<boolean>(false);
@@ -454,8 +516,11 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
 
   const resortParks = useMemo(() => PARKS.filter((p) => p.resort === resort), [resort]);
   const parkCloseMin = useMemo(
-    () => Math.max(...activeParks.map(getParkCloseMin)),
-    [activeParks]
+    () =>
+      Math.max(
+        ...activeParks.map((id) => parkSchedules[id]?.closeMin ?? getParkCloseMin(id))
+      ),
+    [activeParks, parkSchedules]
   );
 
   const capacity = useMemo(
@@ -471,8 +536,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         selectedSinglePassIds,
         minChildHeight,
         selectedRideIds: selectedRides,
+        parkSchedules,
       }),
-    [parkId, parkHop, hopParkIds, arrivalTimeMin, departureTimeMin, initialPace, useLL, selectedSinglePassIds, minChildHeight, selectedRides]
+    [parkId, parkHop, hopParkIds, arrivalTimeMin, departureTimeMin, initialPace, useLL, selectedSinglePassIds, minChildHeight, selectedRides, parkSchedules]
   );
 
   const rebuildPlan = (overrides?: {
@@ -515,6 +581,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       selectedRideIds: nextRides,
       selectedRestaurantIds,
       weatherForecast,
+      parkSchedules,
     });
     setItems(generated.items);
     setRemovedAttractions(generated.removedAttractions);
@@ -924,7 +991,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 rebuildPlan({ arrivalTimeMin: nextArr, departureTimeMin: clampedDep });
               }}
             >
-              {getArrivalOptions(parkId).map((opt) => (
+              {getArrivalOptions(parkId, parkSchedules[parkId]).map((opt) => (
                 <option key={opt.min} value={opt.min}>
                   {opt.label}
                 </option>
@@ -954,6 +1021,21 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 </option>
               ))}
             </select>
+            {parkSchedules[parkId] && (
+              <div
+                style={{
+                  fontSize: '0.75rem',
+                  marginTop: 6,
+                  color: parkSchedules[parkId]!.isEarlyClose ? 'var(--warning)' : 'var(--brand-navy)',
+                  fontWeight: 600,
+                }}
+              >
+                Official Disney Hours ({activeDayIso}):{' '}
+                {formatMinutes(parkSchedules[parkId]!.openMin)} –{' '}
+                {formatMinutes(parkSchedules[parkId]!.closeMin)}
+                {parkSchedules[parkId]!.specialEvent ? ' (Early Close)' : ''}
+              </div>
+            )}
             {(() => {
               const activeHotelId = hotelByNight?.[activeDayIndex] ?? hotelId;
               const activeHotel =
@@ -1771,6 +1853,73 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               {activeDayIso} is within the 16-day forecast window.
             </div>
           )}
+
+          {/* Live Disney Calendar Alerts (Special Ticketed Events / Early Close / Extended Evening Hours) */}
+          {activeParks.map((pId) => {
+            const sched = parkSchedules[pId];
+            if (!sched) return null;
+            const pName = PARKS.find((p) => p.id === pId)?.name ?? pId;
+            const activeHotelId = hotelByNight?.[activeDayIndex] ?? hotelId;
+            const activeHotel =
+              HOTELS.find((h) => h.id === activeHotelId && h.resort === resort) ??
+              HOTELS.find((h) => h.resort === resort);
+
+            return (
+              <React.Fragment key={`cal-alert-${pId}`}>
+                {sched.specialEvent && (
+                  <div
+                    className="verdict-box selective no-print"
+                    style={{ marginBottom: 12, borderColor: '#f59e0b' }}
+                  >
+                    <div className="verdict-header">
+                      <strong style={{ fontSize: '0.88rem', color: 'var(--warning)' }}>
+                        ⚠ Early Park Close — {sched.specialEvent.label} ({pName})
+                      </strong>
+                      <span className="verdict-badge">
+                        Closes {formatMinutes(sched.closeMin)}
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.83rem', color: 'var(--ink-primary)' }}>
+                      Disney&apos;s calendar shows <strong>{pName}</strong> closes early at{' '}
+                      <strong>{formatMinutes(sched.closeMin)}</strong> on {sched.dateIso} due to a{' '}
+                      <strong>{sched.specialEvent.label}</strong> (
+                      {formatMinutes(sched.specialEvent.startMin)} –{' '}
+                      {formatMinutes(sched.specialEvent.endMin)}). Regular guests must exit by{' '}
+                      {formatMinutes(sched.closeMin)}; your itinerary has been adjusted automatically.
+                    </p>
+                  </div>
+                )}
+
+                {sched.extendedEvening && (
+                  <div
+                    className="verdict-box worth-it no-print"
+                    style={{ marginBottom: 12 }}
+                  >
+                    <div className="verdict-header">
+                      <strong style={{ fontSize: '0.88rem', color: 'var(--success)' }}>
+                        ✨ Extended Evening Hours ({pName})
+                      </strong>
+                      <span className="verdict-badge">
+                        {formatMinutes(sched.extendedEvening.startMin)} –{' '}
+                        {formatMinutes(sched.extendedEvening.endMin)}
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.83rem', color: 'var(--ink-primary)' }}>
+                      {pName} has <strong>Extended Evening Hours</strong> on {sched.dateIso} from{' '}
+                      <strong>
+                        {formatMinutes(sched.extendedEvening.startMin)} –{' '}
+                        {formatMinutes(sched.extendedEvening.endMin)}
+                      </strong>{' '}
+                      after regular park close ({formatMinutes(sched.closeMin)}).{' '}
+                      {activeHotel?.extendedEvening
+                        ? `✓ Included with your stay at ${activeHotel.name}!`
+                        : 'Available for eligible Deluxe Resort & Villa guests.'}
+                    </p>
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
 
           {/* Time Shift & Add Break Toolbar (Rain/Heat button removed) */}
           <div className="live-toolbar">

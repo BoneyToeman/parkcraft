@@ -1,5 +1,6 @@
 import { ATTRACTIONS, PARKS, type Attraction, type ParkId } from '../data/parks';
 import { RESTAURANTS, type RestaurantOption } from '../data/hotelsAndDining';
+import { getParkHopRoute } from '../data/transit';
 import type { PaceStyle } from './calculator';
 import { isWeatherHarshAtTime, type DayWeatherForecast } from './weather';
 
@@ -228,7 +229,6 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
     ? [config.primaryParkId, ...config.hopParkIds.filter((id) => id !== config.primaryParkId)]
     : [config.primaryParkId];
 
-  const lastPark = activeParks[activeParks.length - 1];
   const parkCloseMin = Math.max(...activeParks.map(getParkCloseMin));
   const availableMinutes = Math.max(60, parkCloseMin - config.arrivalTimeMin);
 
@@ -241,10 +241,10 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
 
   const walkBuffer = 12;
   const mealAndBreakMin = availableMinutes >= 360 ? 105 : availableMinutes >= 210 ? 50 : 0;
-  const hopTransitMin =
-    activeParks.length > 1
-      ? (activeParks.length - 1) * (PARKS.find((p) => p.id === lastPark)?.resort === 'dlr' ? 15 : 40)
-      : 0;
+  let hopTransitMin = 0;
+  for (let i = 1; i < activeParks.length; i++) {
+    hopTransitMin += getParkHopRoute(activeParks[i - 1], activeParks[i]).recommended.estMinutes;
+  }
 
   let standbyClock = config.arrivalTimeMin;
   let llClock = config.arrivalTimeMin;
@@ -358,22 +358,28 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
     const parkInfo = PARKS.find((p) => p.id === pId)!;
 
     if (parkIdx > 0) {
-      const transitMin = parkInfo.resort === 'dlr' ? 15 : 40;
+      const fromParkId = activeParks[parkIdx - 1];
+      const route = getParkHopRoute(fromParkId, pId);
+      const transitMin = route.recommended.estMinutes;
+      const altText =
+        route.alternatives.length > 0
+          ? ` | Other options: ${route.alternatives
+              .map((a) => `${a.mode} (${a.rangeLabel}) at ${a.pickupLocation}`)
+              .join('; ')}.`
+          : '';
+
       if (cursor + transitMin < showPrepMin) {
         rawItems.push({
           uid: `hop-${pId}-${parkIdx}`,
           kind: 'transit',
-          title: `Park Hop to ${parkInfo.shortName}`,
+          title: `Park Hop to ${parkInfo.shortName} (${route.recommended.mode})`,
           parkId: pId,
-          land: parkInfo.resort === 'dlr' ? 'Esplanade Walk' : 'Disney Transit',
+          land: `${route.recommended.mode} • ${route.recommended.rangeLabel}`,
           durationMin: transitMin,
           waitMin: 0,
           indoor: false,
           strategyTag: 'Park Hop',
-          note:
-            parkInfo.resort === 'dlr'
-              ? 'Short 5–10 min walk across the Esplanade between Disneyland & DCA.'
-              : 'Allow 35–45 min for Skyliner, Monorail, or Disney Bus transfer.',
+          note: `Recommended: ${route.recommended.mode} (${route.recommended.rangeLabel}). Pickup: ${route.recommended.pickupLocation}.${altText}`,
           done: false,
         });
         cursor += transitMin + walkBuffer;

@@ -5,6 +5,7 @@ import {
   Calendar,
   Clock,
   CloudSun,
+  Navigation,
   Plus,
   Printer,
   RotateCcw,
@@ -29,6 +30,11 @@ import {
   getWeatherAdviceForStop,
   type DayWeatherForecast,
 } from '../utils/weather';
+import {
+  formatDistanceToPark,
+  getNearestPark,
+  type GpsPosition,
+} from '../utils/gps';
 
 export interface SavedDayPlan {
   dayIndex: number;
@@ -212,6 +218,44 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resort, activeDayIso]);
+
+  // Live browser GPS tracking
+  const [gpsEnabled, setGpsEnabled] = useState<boolean>(false);
+  const [gpsPos, setGpsPos] = useState<GpsPosition | null>(null);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!gpsEnabled) {
+      setGpsError(null);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsError('GPS location is not supported in this browser.');
+      return;
+    }
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setGpsError(null);
+        setGpsPos({
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          accuracyMeters: Math.round(pos.coords.accuracy),
+          updatedAt: Date.now(),
+        });
+      },
+      (err) => {
+        setGpsError(
+          err.code === 1
+            ? 'Location permission denied. Enable location access in Safari/browser settings.'
+            : 'Unable to determine GPS position.'
+        );
+      },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
+    );
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [gpsEnabled]);
 
   // Auto-save active day's plan whenever any field or item changes
   useEffect(() => {
@@ -1023,6 +1067,15 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             <div className="toolbar-group">
               <button
                 type="button"
+                className={`toggle-pill ${gpsEnabled ? 'active-rain' : ''}`}
+                onClick={() => setGpsEnabled((v) => !v)}
+              >
+                <Navigation size={14} />
+                {gpsEnabled ? 'Live GPS: ON' : 'Live GPS'}
+              </button>
+
+              <button
+                type="button"
                 className="toggle-pill"
                 onClick={() => setShowAddForm((v) => !v)}
               >
@@ -1031,6 +1084,48 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               </button>
             </div>
           </div>
+
+          {gpsEnabled && (
+            <div
+              className="card no-print"
+              style={{
+                marginBottom: 12,
+                padding: '10px 14px',
+                background: gpsError ? 'var(--danger-soft)' : '#eff6ff',
+                borderColor: gpsError ? '#fecaca' : '#bfdbfe',
+                fontSize: '0.83rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              {gpsError ? (
+                <span style={{ color: 'var(--danger)', fontWeight: 600 }}>{gpsError}</span>
+              ) : gpsPos ? (
+                (() => {
+                  const nearest = getNearestPark(gpsPos);
+                  return (
+                    <>
+                      <span>
+                        <Navigation size={14} style={{ verticalAlign: 'text-bottom', marginRight: 5 }} />
+                        <strong>GPS Active:</strong>{' '}
+                        {nearest.inPark
+                          ? `Inside ${nearest.parkName}`
+                          : `Nearest park: ${nearest.parkName} (${nearest.distanceMiles} mi away)`}
+                      </span>
+                      <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                        {formatDistanceToPark(gpsPos, parkId)} • ±{gpsPos.accuracyMeters}m
+                      </span>
+                    </>
+                  );
+                })()
+              ) : (
+                <span>Locating your GPS position…</span>
+              )}
+            </div>
+          )}
 
           {showAddForm && (
             <form

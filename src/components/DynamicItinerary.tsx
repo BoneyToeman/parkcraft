@@ -92,14 +92,18 @@ function getArrivalOptions(parkId: ParkId): Array<{ min: number; label: string }
   const parkInfo = PARKS.find((p) => p.id === parkId)!;
   const openMin = parseTimeToMin(parkInfo.typicalOpen);
   const earlyMin = openMin - 30;
+  const latestArrivalMin = getParkCloseMin(parkId) - 120;
 
   const opts: Array<{ min: number; label: string }> = [
     { min: earlyMin, label: `${formatMinutes(earlyMin)} (Early Entry — 30m prior)` },
     { min: openMin, label: `${formatMinutes(openMin)} (Standard Open)` },
   ];
 
-  for (let m = openMin + 30; m <= 14 * 60; m += m < 11 * 60 ? 30 : 60) {
+  for (let m = openMin + 30; m <= latestArrivalMin; m += m < 11 * 60 ? 30 : 60) {
     opts.push({ min: m, label: formatMinutes(m) });
+  }
+  if (opts[opts.length - 1]?.min < latestArrivalMin) {
+    opts.push({ min: latestArrivalMin, label: formatMinutes(latestArrivalMin) });
   }
   return opts;
 }
@@ -115,7 +119,7 @@ function getDepartureOptions(
   }
   opts.push({
     min: parkCloseMin,
-    label: `${formatMinutes(parkCloseMin)} (Park Close — All Day)`,
+    label: `${formatMinutes(parkCloseMin)} (Park Close)`,
   });
   return opts;
 }

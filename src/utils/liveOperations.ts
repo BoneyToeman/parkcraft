@@ -1,10 +1,16 @@
 import { ATTRACTIONS, PARKS, type Attraction, type ParkId, type ResortId } from '../data/parks';
 import { HOTELS, type HotelOption } from '../data/hotelsAndDining';
+import { getParkHopRoute } from '../data/transit';
 import {
   fetchParkScheduleForDate,
   type DayParkSchedule,
 } from './parkHours';
-import { formatMinutes, type ItineraryItem } from './itinerary';
+import {
+  formatMinutes,
+  getParkCloseMin,
+  parseTimeToMin,
+  type ItineraryItem,
+} from './itinerary';
 
 export type LiveOperatingStatus = 'OPERATING' | 'DOWN' | 'CLOSED' | 'REFURBISHMENT';
 
@@ -297,12 +303,92 @@ export function getBookingMilestones(
   return milestones;
 }
 
+export interface OptimizeDayConfig {
+  dayIndex: number;
+  parkHop: boolean;
+  hasSpecialEventTicket?: boolean;
+}
+
 export interface OptimizedDayRecommendation {
   dayIndex: number;
   dateIso: string;
   recommendedParkId: ParkId;
+  hopParkIds: ParkId[];
   reason: string;
   schedule?: DayParkSchedule | null;
+  schedulesByPark: Partial<Record<ParkId, DayParkSchedule>>;
+}
+
+const DOW_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+function getDayOfWeekCrowdInfo(
+  parkId: ParkId,
+  dow: number
+): { delta: number; pros: string | null; cons: string | null } {
+  switch (parkId) {
+    case 'mk':
+      if (dow === 1) return { delta: -18, pros: null, cons: 'Monday is typically peak MK crowds' };
+      if (dow === 6) return { delta: -16, pros: null, cons: 'Saturday brings heavy MK crowds' };
+      if (dow === 2) return { delta: 12, pros: 'Tuesday is one of MK’s lightest crowd days', cons: null };
+      if (dow === 4) return { delta: 10, pros: 'Lighter Thursday MK crowds', cons: null };
+      if (dow === 5) return { delta: 6, pros: 'Softer Friday daytime MK crowds', cons: null };
+      return { delta: 0, pros: null, cons: null };
+    case 'epcot':
+      if (dow === 6) return { delta: -18, pros: null, cons: 'Saturday festival/local spike at World Showcase' };
+      if (dow === 5) return { delta: -14, pros: null, cons: 'Busy Friday evening World Showcase crowds' };
+      if (dow === 0) return { delta: -10, pros: null, cons: 'Higher Sunday local EPCOT turnout' };
+      if (dow === 2) return { delta: 14, pros: 'Calm Tuesday World Showcase crowds', cons: null };
+      if (dow === 3) return { delta: 12, pros: 'Lighter mid-week Wednesday EPCOT crowds', cons: null };
+      if (dow === 4) return { delta: 10, pros: 'Lower Thursday EPCOT crowds before the weekend', cons: null };
+      return { delta: 2, pros: null, cons: null };
+    case 'hs':
+      if (dow === 6) return { delta: -12, pros: null, cons: 'Peak Saturday Hollywood Studios waits' };
+      if (dow === 1) return { delta: -10, pros: null, cons: 'Busy Monday Hollywood Studios crowds' };
+      if (dow === 3) return { delta: 10, pros: 'Softer mid-week Wednesday HS crowds', cons: null };
+      if (dow === 4) return { delta: 10, pros: 'Lighter Thursday HS waits', cons: null };
+      if (dow === 0) return { delta: 6, pros: 'Slightly calmer Sunday HS pacing', cons: null };
+      return { delta: 0, pros: null, cons: null };
+    case 'ak':
+      if (dow === 1 || dow === 6) {
+        return { delta: 12, pros: `Smart crowd escape on busy ${DOW_NAMES[dow]}s`, cons: null };
+      }
+      if (dow === 0) return { delta: -6, pros: null, cons: null };
+      return { delta: 2, pros: null, cons: null };
+    case 'dl':
+      if (dow === 6) return { delta: -14, pros: null, cons: 'Heavy Saturday local turnout' };
+      if (dow === 0) return { delta: -10, pros: null, cons: 'Busy Sunday crowds' };
+      if (dow === 2 || dow === 3) {
+        return { delta: 12, pros: `Lightest mid-week ${DOW_NAMES[dow]} Disneyland crowds`, cons: null };
+      }
+      if (dow === 4) return { delta: 8, pros: 'Manageable Thursday Disneyland crowds', cons: null };
+      return { delta: 0, pros: null, cons: null };
+    case 'dca':
+      if (dow === 6) return { delta: -12, pros: null, cons: 'Peak Saturday DCA crowds' };
+      if (dow === 5) return { delta: -8, pros: null, cons: null };
+      if (dow >= 2 && dow <= 4) {
+        return { delta: 10, pros: `Calmer mid-week ${DOW_NAMES[dow]} DCA queues`, cons: null };
+      }
+      return { delta: 0, pros: null, cons: null };
+  }
+}
+
+function getEffectiveHours(
+  parkId: ParkId,
+  sched: DayParkSchedule | null | undefined,
+  hasExtended: boolean,
+  hasSpecialEventTicket: boolean
+): { openMin: number; closeMin: number; isExtended: boolean; isSpecial: boolean; isEarlyClose: boolean } {
+  const parkInfo = PARKS.find((p) => p.id === parkId)!;
+  const openMin = sched?.openMin ?? parseTimeToMin(parkInfo.typicalOpen);
+  const isSpecial = Boolean(hasSpecialEventTicket && sched?.specialEvent);
+  const isExtended = Boolean(!isSpecial && hasExtended && sched?.extendedEvening);
+  const closeMin = isSpecial
+    ? sched!.specialEvent!.endMin
+    : isExtended
+      ? sched!.extendedEvening!.endMin
+      : sched?.closeMin ?? getParkCloseMin(parkId);
+  const isEarlyClose = Boolean(!isSpecial && sched?.isEarlyClose);
+  return { openMin, closeMin, isExtended, isSpecial, isEarlyClose };
 }
 
 export async function optimizeBestParksForTrip(
@@ -310,106 +396,281 @@ export async function optimizeBestParksForTrip(
   checkInIso: string,
   parkDays: number,
   defaultHotelId: string,
-  hotelByNight?: Record<number, string>
+  hotelByNight?: Record<number, string>,
+  dayConfigs?: OptimizeDayConfig[]
 ): Promise<OptimizedDayRecommendation[]> {
   const resortParks = PARKS.filter((p) => p.resort === resort).map((p) => p.id);
   const [y, m, d] = checkInIso.split('-').map(Number);
 
   const dayDates: string[] = [];
+  const dayDows: number[] = [];
   for (let i = 0; i < parkDays; i++) {
     const dt = new Date(y, (m || 1) - 1, (d || 1) + i);
     dayDates.push(
       `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
     );
+    dayDows.push(dt.getDay());
   }
 
   // Fetch schedules for every park & date in parallel
-  const schedulesByDay: Record<number, Partial<Record<ParkId, DayParkSchedule | null>>> = {};
+  const schedulesByDay: Record<number, Partial<Record<ParkId, DayParkSchedule>>> = {};
   await Promise.all(
     dayDates.map(async (dateIso, idx) => {
       const entries = await Promise.all(
         resortParks.map(async (pId) => [pId, await fetchParkScheduleForDate(pId, dateIso)] as const)
       );
-      schedulesByDay[idx] = Object.fromEntries(entries);
+      const dayMap: Partial<Record<ParkId, DayParkSchedule>> = {};
+      entries.forEach(([pId, sched]) => {
+        if (sched) dayMap[pId] = sched;
+      });
+      schedulesByDay[idx] = dayMap;
     })
   );
 
-  const usedCounts: Partial<Record<ParkId, number>> = {};
-  resortParks.forEach((p) => {
-    usedCounts[p] = 0;
-  });
+  interface DayOption {
+    primaryParkId: ParkId;
+    hopParkIds: ParkId[];
+    baseScore: number;
+    reason: string;
+  }
 
-  const results: OptimizedDayRecommendation[] = [];
-  let prevPark: ParkId | null = null;
+  const optionsByDay: DayOption[][] = [];
 
   for (let idx = 0; idx < parkDays; idx++) {
-    const dateIso = dayDates[idx];
+    const dow = dayDows[idx];
+    const dowLabel = DOW_NAMES[dow];
     const hId = hotelByNight?.[idx] ?? defaultHotelId;
     const hotel = HOTELS.find((h) => h.id === hId) ?? HOTELS.find((h) => h.resort === resort);
     const hasExtended = Boolean(hotel?.extendedEvening);
+    const dayCfg = dayConfigs?.find((c) => c.dayIndex === idx);
+    const isHopDay = Boolean(dayCfg?.parkHop && resortParks.length > 1);
+    const hasSpecial = Boolean(dayCfg?.hasSpecialEventTicket);
     const dayScheds = schedulesByDay[idx] ?? {};
 
-    let bestPark = resortParks[idx % resortParks.length];
-    let bestScore = -9999;
-    let bestReason = 'Balanced park rotation';
+    const earlyCloseOthers = (excludeIds: ParkId[]) =>
+      resortParks
+        .filter((id) => !excludeIds.includes(id) && dayScheds[id]?.isEarlyClose)
+        .map((id) => ({
+          name: PARKS.find((p) => p.id === id)!.shortName,
+          closeMin: dayScheds[id]!.closeMin,
+        }));
 
-    for (const pId of resortParks) {
-      const sched = dayScheds[pId];
-      let score = 0;
-      const reasons: string[] = [];
+    const dayOpts: DayOption[] = [];
 
-      // 1. Variety across multi-day trip (strongly prefer covering every park before repeating)
-      const count = usedCounts[pId] ?? 0;
-      score -= count * 45;
-      if (prevPark === pId && resortParks.length > 1) {
-        score -= 35; // avoid consecutive same-park days
-      }
+    if (!isHopDay) {
+      for (const pId of resortParks) {
+        const sched = dayScheds[pId];
+        const hrs = getEffectiveHours(pId, sched, hasExtended, hasSpecial);
+        const crowd = getDayOfWeekCrowdInfo(pId, dow);
+        const transit = getHotelTransitEstimate(hotel, pId);
+        let score = crowd.delta;
+        const notes: string[] = [];
 
-      // 2. Deluxe Extended Evening Hours bonus
-      if (hasExtended && sched?.extendedEvening) {
-        score += 55;
-        reasons.push(
-          `Extended Evening Hours until ${formatMinutes(sched.extendedEvening.endMin)}`
-        );
-      }
+        const windowLabel = `${dowLabel} ${formatMinutes(hrs.openMin)}–${formatMinutes(hrs.closeMin)}`;
 
-      // 3. Avoid early party closes unless user plans a party / hop
-      if (sched?.specialEvent && sched.closeMin <= 19 * 60) {
-        score -= 22;
-      } else if (sched) {
-        const hoursLen = (sched.closeMin - sched.openMin) / 60;
-        score += Math.round(hoursLen * 2);
-        if (hoursLen >= 13) {
-          reasons.push(`Full ${Math.round(hoursLen)}h operating window`);
+        if (hrs.isSpecial && sched?.specialEvent) {
+          score += 85;
+          notes.push(`${sched.specialEvent.label} until ${formatMinutes(hrs.closeMin)}`);
+        } else if (hrs.isExtended && sched?.extendedEvening) {
+          score += 65;
+          notes.push(`Extended Evening Hours until ${formatMinutes(hrs.closeMin)} (+2h low waits)`);
         }
-      }
 
-      // 4. Prefer MK/DL on Day 1 if scores tie
-      if (idx === 0 && (pId === 'mk' || pId === 'dl')) {
-        score += 8;
-        if (reasons.length === 0) reasons.push('Classic Day 1 flagship opener');
-      }
+        if (hrs.isEarlyClose) {
+          score -= 48;
+          notes.push(`Early close at ${formatMinutes(hrs.closeMin)}`);
+        } else {
+          const openHours = (hrs.closeMin - hrs.openMin) / 60;
+          score += Math.round(openHours * 2.5);
+          const avoided = earlyCloseOthers([pId]);
+          if (avoided.length > 0 && !hrs.isExtended) {
+            score += 12;
+            notes.push(
+              `Avoids ${avoided[0].name} ${formatMinutes(avoided[0].closeMin)} early close`
+            );
+          }
+        }
 
-      if (score > bestScore) {
-        bestScore = score;
-        bestPark = pId;
-        bestReason = reasons.join(' • ') || 'Balanced rotation & longest hours';
+        if (crowd.pros) {
+          notes.push(crowd.pros);
+        } else if (crowd.cons && notes.length === 0) {
+          notes.push(crowd.cons);
+        }
+
+        if (transit.oneWayMin <= 16) {
+          score += 6;
+          if (notes.length < 2) {
+            notes.push(`${transit.oneWayMin}m ${transit.mode} from ${hotel?.name ?? 'hotel'}`);
+          }
+        }
+
+        if (notes.length === 0) {
+          const openHours = ((hrs.closeMin - hrs.openMin) / 60).toFixed(1).replace(/\.0$/, '');
+          notes.push(`${openHours}h full park window`);
+        }
+
+        dayOpts.push({
+          primaryParkId: pId,
+          hopParkIds: [],
+          baseScore: score,
+          reason: `${windowLabel} • ${notes.slice(0, 2).join(' • ')}`,
+        });
+      }
+    } else {
+      for (const startId of resortParks) {
+        for (const endId of resortParks) {
+          if (startId === endId) continue;
+          const startSched = dayScheds[startId];
+          const endSched = dayScheds[endId];
+          const startHrs = getEffectiveHours(startId, startSched, false, false);
+          const endHrs = getEffectiveHours(endId, endSched, hasExtended, hasSpecial);
+          const startCrowd = getDayOfWeekCrowdInfo(startId, dow);
+          const endCrowd = getDayOfWeekCrowdInfo(endId, dow);
+          const route = getParkHopRoute(startId, endId);
+
+          let score = Math.round(startCrowd.delta * 0.6 + endCrowd.delta * 0.6);
+          const parts: string[] = [];
+
+          // Morning advantages at start park
+          if (startSched?.isEarlyClose) {
+            score += 32;
+            parts.push(
+              `${PARKS.find((p) => p.id === startId)!.shortName} party-day low morning crowds (${formatMinutes(startHrs.openMin)} open)`
+            );
+          } else if (startHrs.openMin <= 8 * 60) {
+            score += 18;
+            parts.push(
+              `${PARKS.find((p) => p.id === startId)!.shortName} ${formatMinutes(startHrs.openMin)} earliest open`
+            );
+          } else if (startCrowd.pros) {
+            parts.push(startCrowd.pros);
+          } else {
+            parts.push(
+              `Start ${PARKS.find((p) => p.id === startId)!.shortName} (${formatMinutes(startHrs.openMin)})`
+            );
+          }
+
+          // Transit speed bonus
+          if (route.recommended.estMinutes <= 18) {
+            score += 14;
+          } else if (route.recommended.estMinutes <= 24) {
+            score += 6;
+          }
+
+          // Evening advantages at destination park
+          const endName = PARKS.find((p) => p.id === endId)!.shortName;
+          if (endHrs.isSpecial && endSched?.specialEvent) {
+            score += 90;
+            parts.push(
+              `${route.recommended.estMinutes}m ${route.recommended.mode} → ${endName} (${endSched.specialEvent.label} until ${formatMinutes(endHrs.closeMin)})`
+            );
+          } else if (endHrs.isEarlyClose) {
+            score -= 85;
+            parts.push(`${endName} closes early at ${formatMinutes(endHrs.closeMin)}`);
+          } else if (endHrs.isExtended && endSched?.extendedEvening) {
+            score += 72;
+            parts.push(
+              `${route.recommended.estMinutes}m ${route.recommended.mode} → ${endName} Extended Evening until ${formatMinutes(endHrs.closeMin)}`
+            );
+          } else {
+            score += Math.round((endHrs.closeMin - 19 * 60) / 15) * 3;
+            parts.push(
+              `${route.recommended.estMinutes}m ${route.recommended.mode} → ${endName} until ${formatMinutes(endHrs.closeMin)}`
+            );
+          }
+
+          // Prefer starting at the earlier-closing park and ending at the later-closing park
+          if (startHrs.closeMin > endHrs.closeMin && !endHrs.isExtended && !endHrs.isSpecial) {
+            score -= 18;
+          }
+
+          dayOpts.push({
+            primaryParkId: startId,
+            hopParkIds: [endId],
+            baseScore: score,
+            reason: `${dowLabel}: ${parts.join(' → ').replace(' → ', ' • ')}`,
+          });
+        }
       }
     }
 
-    usedCounts[bestPark] = (usedCounts[bestPark] ?? 0) + 1;
-    prevPark = bestPark;
-
-    results.push({
-      dayIndex: idx,
-      dateIso,
-      recommendedParkId: bestPark,
-      reason: bestReason,
-      schedule: dayScheds[bestPark] ?? null,
-    });
+    optionsByDay.push(dayOpts);
   }
 
-  return results;
+  // Global trip-wide beam search so every park is covered at its strongest day of week/hours
+  interface BeamNode {
+    totalScore: number;
+    choices: DayOption[];
+    counts: Partial<Record<ParkId, number>>;
+    lastPrimary: ParkId | null;
+  }
+
+  let beam: BeamNode[] = [
+    {
+      totalScore: 0,
+      choices: [],
+      counts: Object.fromEntries(resortParks.map((p) => [p, 0])),
+      lastPrimary: null,
+    },
+  ];
+
+  for (let idx = 0; idx < parkDays; idx++) {
+    const nextBeam: BeamNode[] = [];
+    for (const node of beam) {
+      for (const opt of optionsByDay[idx]) {
+        const visitedParks = [opt.primaryParkId, ...opt.hopParkIds];
+        let stepScore = opt.baseScore;
+        const nextCounts = { ...node.counts };
+
+        for (const pId of visitedParks) {
+          const prevCount = nextCounts[pId] ?? 0;
+          if (opt.hopParkIds.length === 0) {
+            // Standard 1-park day: strongly prefer visiting every park before repeating
+            stepScore -= prevCount * 70;
+          } else {
+            // Park Hop day: encourage covering all parks while allowing great evening hubs
+            stepScore -= prevCount * 28;
+          }
+          nextCounts[pId] = prevCount + 1;
+        }
+
+        if (node.lastPrimary === opt.primaryParkId && resortParks.length > 1) {
+          stepScore -= 38;
+        }
+
+        nextBeam.push({
+          totalScore: node.totalScore + stepScore,
+          choices: [...node.choices, opt],
+          counts: nextCounts,
+          lastPrimary: opt.primaryParkId,
+        });
+      }
+    }
+    nextBeam.sort((a, b) => b.totalScore - a.totalScore);
+    beam = nextBeam.slice(0, 60);
+  }
+
+  // Bonus at trip completion for covering all parks in the resort
+  let bestPlan = beam[0];
+  let bestFinalScore = -Infinity;
+  for (const node of beam) {
+    const distinctCount = resortParks.filter((p) => (node.counts[p] ?? 0) > 0).length;
+    const finalScore = node.totalScore + distinctCount * 35;
+    if (finalScore > bestFinalScore) {
+      bestFinalScore = finalScore;
+      bestPlan = node;
+    }
+  }
+
+  return bestPlan.choices.map((choice, idx) => ({
+    dayIndex: idx,
+    dateIso: dayDates[idx],
+    recommendedParkId: choice.primaryParkId,
+    hopParkIds: choice.hopParkIds,
+    reason: choice.reason,
+    schedule: schedulesByDay[idx]?.[choice.primaryParkId] ?? null,
+    schedulesByPark: schedulesByDay[idx] ?? {},
+  }));
 }
 
 export function getMultiPassBookingCheatSheet(

@@ -63,6 +63,7 @@ import {
   getMultiPassBookingCheatSheet,
   getUpcomingRefurbishments,
   optimizeBestParksForTrip,
+  type DayParkRanking,
   type LiveAttractionStatus,
   type OptimizedDayRecommendation,
 } from '../utils/liveOperations';
@@ -271,7 +272,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     dayLabel: string;
     parksLabel: string;
     reason: string;
+    rankings: DayParkRanking[];
   }> | null>(null);
+  const [showFullBreakdown, setShowFullBreakdown] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
 
   const initialGenerated = useMemo(() => {
@@ -1199,6 +1202,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         setRemovedAttractions(plan.removedAttractions);
       }
 
+      setShowFullBreakdown(false);
       setTripOptimizationNote(
         recs.map((r) => ({
           dayLabel: `Day ${r.dayIndex + 1} (${getDayDateLabel(checkInDate, r.dayIndex)})`,
@@ -1207,6 +1211,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             .filter(Boolean)
             .join(' → '),
           reason: r.reason,
+          rankings: r.rankings,
         }))
       );
     } finally {
@@ -1420,10 +1425,36 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               gap: 10,
             }}
           >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <strong style={{ fontSize: '0.8rem' }}>
-                Optimized Park Schedule (Live Hours &amp; Historical Crowd Data):
-              </strong>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <strong style={{ fontSize: '0.8rem' }}>
+                  Optimized Park Schedule (Live Hours &amp; Historical Crowd Data):
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => setShowFullBreakdown((prev) => !prev)}
+                  style={{
+                    padding: '3px 10px',
+                    borderRadius: 999,
+                    border: '1px solid #93c5fd',
+                    background: showFullBreakdown ? 'var(--brand-blue)' : '#ffffff',
+                    color: showFullBreakdown ? '#ffffff' : 'var(--brand-blue)',
+                    fontSize: '0.73rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {showFullBreakdown ? 'Hide Full Breakdown' : 'See Full Breakdown'}
+                </button>
+              </div>
               {tripOptimizationNote.map((row) => (
                 <div key={row.dayLabel} style={{ lineHeight: 1.4 }}>
                   <strong>{row.dayLabel}:</strong>{' '}
@@ -1433,6 +1464,163 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   — <span style={{ color: '#334155' }}>{row.reason}</span>
                 </div>
               ))}
+
+              {showFullBreakdown && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    paddingTop: 10,
+                    borderTop: '1px solid #bfdbfe',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: '0.75rem', color: '#475569' }}>
+                    <strong style={{ color: 'var(--brand-navy)' }}>
+                      Full Day-by-Day Park Rankings:
+                    </strong>{' '}
+                    Parks are ranked #1 to #{tripOptimizationNote[0]?.rankings.length ?? 4} by
+                    single-day fit (hours, seasonal crowd trends, special events, pricing, weather,
+                    and transit), with trip-wide balance notes explaining why each day’s winner was
+                    selected.
+                  </div>
+                  {tripOptimizationNote.map((row) => (
+                    <div
+                      key={`breakdown-${row.dayLabel}`}
+                      style={{
+                        background: '#ffffff',
+                        border: '1px solid #dbeafe',
+                        borderRadius: 9,
+                        padding: '9px 11px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 6,
+                          paddingBottom: 5,
+                          borderBottom: '1px solid #e2e8f0',
+                        }}
+                      >
+                        <strong style={{ fontSize: '0.8rem', color: 'var(--brand-navy)' }}>
+                          {row.dayLabel}
+                        </strong>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            color: 'var(--brand-blue)',
+                          }}
+                        >
+                          Selected: {row.parksLabel}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        {row.rankings.map((entry) => (
+                          <div
+                            key={`${row.dayLabel}-${entry.label}`}
+                            style={{
+                              padding: '7px 9px',
+                              borderRadius: 7,
+                              background: entry.isSelected ? '#f0fdf4' : '#f8fafc',
+                              border: entry.isSelected
+                                ? '1px solid #86efac'
+                                : '1px solid #e2e8f0',
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: 6,
+                                marginBottom: 4,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    minWidth: 22,
+                                    height: 20,
+                                    padding: '0 5px',
+                                    borderRadius: 999,
+                                    fontSize: '0.7rem',
+                                    fontWeight: 800,
+                                    background: entry.isSelected ? '#15803d' : '#e2e8f0',
+                                    color: entry.isSelected ? '#ffffff' : '#334155',
+                                  }}
+                                >
+                                  #{entry.rank}
+                                </span>
+                                <strong style={{ fontSize: '0.79rem', color: 'var(--brand-navy)' }}>
+                                  {entry.label}
+                                </strong>
+                                {entry.isSelected && (
+                                  <span
+                                    style={{
+                                      fontSize: '0.68rem',
+                                      fontWeight: 700,
+                                      color: '#15803d',
+                                      background: '#dcfce7',
+                                      padding: '1px 6px',
+                                      borderRadius: 999,
+                                    }}
+                                  >
+                                    Chosen for This Day
+                                  </span>
+                                )}
+                              </div>
+                              <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+                                {entry.hoursLabel}
+                              </span>
+                            </div>
+
+                            <ul
+                              style={{
+                                margin: '2px 0 0 0',
+                                paddingLeft: 16,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 2,
+                                fontSize: '0.74rem',
+                                color: '#334155',
+                                lineHeight: 1.38,
+                              }}
+                            >
+                              {entry.factors.map((f, fIdx) => {
+                                const dotColor =
+                                  f.impact === 'positive'
+                                    ? '#15803d'
+                                    : f.impact === 'negative'
+                                      ? '#b45309'
+                                      : '#64748b';
+                                return (
+                                  <li key={`${entry.label}-f-${fIdx}`}>
+                                    <strong style={{ color: dotColor }}>{f.label}:</strong>{' '}
+                                    {f.detail}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div
                 style={{
                   marginTop: 4,

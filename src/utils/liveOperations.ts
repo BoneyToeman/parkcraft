@@ -310,6 +310,24 @@ export interface OptimizeDayConfig {
   hasSpecialEventTicket?: boolean;
 }
 
+export interface DayParkRankingFactor {
+  label: string;
+  impact: 'positive' | 'neutral' | 'negative';
+  detail: string;
+}
+
+export interface DayParkRanking {
+  rank: number;
+  parkId: ParkId;
+  hopParkIds: ParkId[];
+  label: string;
+  hoursLabel: string;
+  score: number;
+  isSelected: boolean;
+  summary: string;
+  factors: DayParkRankingFactor[];
+}
+
 export interface OptimizedDayRecommendation {
   dayIndex: number;
   dateIso: string;
@@ -318,6 +336,7 @@ export interface OptimizedDayRecommendation {
   reason: string;
   schedule?: DayParkSchedule | null;
   schedulesByPark: Partial<Record<ParkId, DayParkSchedule>>;
+  rankings: DayParkRanking[];
 }
 
 const DOW_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -360,7 +379,7 @@ function getDayOfWeekCrowdInfo(
   dow: number,
   dateIso: string,
   dayIdx: number
-): { delta: number; pros: string | null; cons: string | null } {
+): { delta: number; pros: string | null; cons: string | null; runnerUpOfDow?: number } {
   const fullDay = FULL_DOW_NAMES[dow];
   const src = WAIT_DATA_SOURCES[dayIdx % WAIT_DATA_SOURCES.length];
   const [, mStr, dStr] = dateIso.split('-');
@@ -562,6 +581,7 @@ function getDayOfWeekCrowdInfo(
           delta: 11,
           pros: `${src} ${dayInMonth} are a close second-lowest wait day at Animal Kingdom`,
           cons: null,
+          runnerUpOfDow: 3,
         };
       }
       if (dow === 2 && isJanToJul) {
@@ -1038,6 +1058,9 @@ export async function optimizeBestParksForTrip(
     hopParkIds: ParkId[];
     baseScore: number;
     reason: string;
+    hoursLabel: string;
+    factors: DayParkRankingFactor[];
+    runnerUpOfDow?: number;
   }
 
   const optionsByDay: DayOption[][] = [];
@@ -1099,49 +1122,62 @@ export async function optimizeBestParksForTrip(
         const transit = getHotelTransitEstimate(hotel, pId);
         let score = combinedCrowdDelta;
         const notes: string[] = [];
+        const factors: DayParkRankingFactor[] = [];
 
-        const windowLabel = `${sched ? 'Official hours' : 'Typical hours'} (${dowLabel}): ${formatMinutes(hrs.openMin)}–${formatMinutes(hrs.closeMin)}`;
+        const hoursRange = `${formatMinutes(hrs.openMin)}–${formatMinutes(hrs.closeMin)}`;
+        const windowLabel = `${sched ? 'Official hours' : 'Typical hours'} (${dowLabel}): ${hoursRange}`;
 
         // 1. Official Disney calendar perks / early closes / post-early-close rebound
         if (hrs.isSpecial && sched?.specialEvent) {
           score += 85;
-          notes.push(
-            `Includes ${sched.specialEvent.label} until ${formatMinutes(hrs.closeMin)} on the official Disney calendar`
-          );
+          const msg = `Includes ${sched.specialEvent.label} until ${formatMinutes(hrs.closeMin)} on the official Disney calendar`;
+          notes.push(msg);
+          factors.push({ label: 'Special Event Ticket', impact: 'positive', detail: msg });
         } else if (hrs.isExtended && sched?.extendedEvening) {
           score += 65;
           if (prevEarlyClose && prevCloseMin) {
-            notes.push(
-              `Although ${PARKS.find((p) => p.id === pId)!.shortName} sees daytime rebound crowds after the prior day’s ${formatMinutes(prevCloseMin)} early close, Deluxe Extended Evening Hours until ${formatMinutes(hrs.closeMin)} give you 2 low-wait bonus hours`
-            );
+            const msg = `Although ${PARKS.find((p) => p.id === pId)!.shortName} sees daytime rebound crowds after the prior day’s ${formatMinutes(prevCloseMin)} early close, Deluxe Extended Evening Hours until ${formatMinutes(hrs.closeMin)} give you 2 low-wait bonus hours`;
+            notes.push(msg);
+            factors.push({ label: 'Extended Evening Hours', impact: 'positive', detail: msg });
           } else {
-            notes.push(
-              `Official Disney calendar includes Extended Evening Hours until ${formatMinutes(hrs.closeMin)} (+2 extra low-wait hours for Deluxe Resort guests)`
-            );
+            const msg = `Official Disney calendar includes Extended Evening Hours until ${formatMinutes(hrs.closeMin)} (+2 extra low-wait hours for Deluxe Resort guests)`;
+            notes.push(msg);
+            factors.push({ label: 'Extended Evening Hours', impact: 'positive', detail: msg });
           }
         } else if (prevEarlyClose && prevCloseMin) {
           score -= 16;
+          factors.push({
+            label: 'Post-Early-Close Rebound',
+            impact: 'negative',
+            detail: `Closed early at ${formatMinutes(prevCloseMin)} the day before, which historically pushes extra guests here the next day`,
+          });
         }
 
         if (hrs.isEarlyClose) {
           score -= 48;
           const cause = sched?.specialEvent?.label ?? dateEvent.earlyCloseCause;
           const eventNote = cause ? ` for ${cause}` : '';
-          notes.push(
-            `Closes early to regular day guests at ${formatMinutes(hrs.closeMin)}${eventNote}`
-          );
+          const msg = `Closes early to regular day guests at ${formatMinutes(hrs.closeMin)}${eventNote}`;
+          notes.push(msg);
+          factors.push({ label: 'Early Park Close', impact: 'negative', detail: msg });
         } else {
           const openHours = (hrs.closeMin - hrs.openMin) / 60;
           score += Math.round(openHours * 2.5);
+          const openHoursStr = openHours.toFixed(1).replace(/\.0$/, '');
+          factors.push({
+            label: 'Park Hours',
+            impact: openHours >= 12 ? 'positive' : 'neutral',
+            detail: `${hoursRange} (${openHoursStr} hours of touring time)`,
+          });
           const avoided = earlyCloseOthers([pId]);
           if (avoided.length > 0 && !hrs.isExtended) {
             score += 12;
             const reasonSuffix = avoided[0].eventLabel
               ? ` for ${avoided[0].eventLabel}`
               : '';
-            notes.push(
-              `${avoided[0].name} closes early at ${formatMinutes(avoided[0].closeMin)}${reasonSuffix}, so this gives you a full evening`
-            );
+            const msg = `${avoided[0].name} closes early at ${formatMinutes(avoided[0].closeMin)}${reasonSuffix}, so this gives you a full evening`;
+            notes.push(msg);
+            factors.push({ label: 'Full-Evening Advantage', impact: 'positive', detail: msg });
           }
         }
 
@@ -1151,11 +1187,16 @@ export async function optimizeBestParksForTrip(
         if (llPrice && range && range.max > range.min) {
           if (llPrice === range.min) {
             score += 10;
-            notes.push(
-              `Disney’s official Lightning Lane Multi Pass price drops to $${llPrice} here (vs $${range.max} on busier trip days), signaling lower expected demand`
-            );
+            const msg = `Disney’s official Lightning Lane Multi Pass price drops to $${llPrice} here (vs $${range.max} on busier trip days), signaling lower expected demand`;
+            notes.push(msg);
+            factors.push({ label: 'LL Multi Pass Pricing', impact: 'positive', detail: msg });
           } else if (llPrice === range.max && !hrs.isExtended) {
             score -= 8;
+            factors.push({
+              label: 'LL Multi Pass Pricing',
+              impact: 'negative',
+              detail: `Disney’s official Lightning Lane Multi Pass price peaks at $${llPrice} here (vs $${range.min} on quieter trip days), signaling higher expected demand`,
+            });
           }
         }
 
@@ -1164,45 +1205,70 @@ export async function optimizeBestParksForTrip(
           if (dayWeather.maxPrecipProb >= 45) {
             if (pId === 'epcot' || pId === 'hs') {
               score += 10;
-              notes.push(
-                `Forecast shows a ${dayWeather.maxPrecipProb}% chance of rain — high indoor attraction coverage handles wet weather better than outdoor parks`
-              );
+              const msg = `Forecast shows a ${dayWeather.maxPrecipProb}% chance of rain — high indoor attraction coverage handles wet weather better than outdoor parks`;
+              notes.push(msg);
+              factors.push({ label: 'Live Weather', impact: 'positive', detail: msg });
             } else if (pId === 'ak') {
               score -= 12;
+              factors.push({
+                label: 'Live Weather',
+                impact: 'negative',
+                detail: `Forecast shows a ${dayWeather.maxPrecipProb}% chance of rain, which heavily impacts Animal Kingdom’s outdoor trails and safaris`,
+              });
             }
           } else if (dayWeather.highTempF >= 90) {
             if (pId === 'epcot' || pId === 'hs') {
               score += 6;
-              notes.push(
-                `Forecast high of ${dayWeather.highTempF}°F favors mostly indoor A/C rides and pavilions`
-              );
+              const msg = `Forecast high of ${dayWeather.highTempF}°F favors mostly indoor A/C rides and pavilions`;
+              notes.push(msg);
+              factors.push({ label: 'Live Weather', impact: 'positive', detail: msg });
             } else if (pId === 'ak') {
               score -= 8;
+              factors.push({
+                label: 'Live Weather',
+                impact: 'negative',
+                detail: `Forecast high of ${dayWeather.highTempF}°F makes outdoor-heavy Animal Kingdom feel warmer than indoor parks`,
+              });
             }
           } else if (tripHasRainyDay && pId === 'ak' && dayWeather.maxPrecipProb <= 20) {
             score += 9;
-            notes.push(
-              `Drier forecast (${dayWeather.maxPrecipProb}% rain chance, ${dayWeather.highTempF}°F high) makes this the best trip day for Animal Kingdom’s outdoor trails`
-            );
+            const msg = `Drier forecast (${dayWeather.maxPrecipProb}% rain chance, ${dayWeather.highTempF}°F high) makes this the best trip day for Animal Kingdom’s outdoor trails`;
+            notes.push(msg);
+            factors.push({ label: 'Live Weather', impact: 'positive', detail: msg });
           }
         }
 
         // 4. Verified Date-Specific Event / Festival Impact
         if (dateEvent.note && dateEvent.delta > 0) {
           notes.push(dateEvent.note);
+          factors.push({ label: 'Event / Festival Impact', impact: 'positive', detail: dateEvent.note });
         } else if (dateEvent.advisoryNote) {
           notes.push(dateEvent.advisoryNote);
+          factors.push({ label: 'Event Advisory', impact: 'negative', detail: dateEvent.advisoryNote });
+        } else if (dateEvent.note && dateEvent.delta < 0) {
+          factors.push({ label: 'Event / Festival Impact', impact: 'negative', detail: dateEvent.note });
         }
 
         // 5. Historical Season-Specific Weekday Crowd Advantage (trip-aware)
         if (crowd.pros) {
           notes.push(crowd.pros);
-        } else if (crowd.cons && isLightestCrowdPark) {
-          const lowerCons = crowd.cons.charAt(0).toLowerCase() + crowd.cons.slice(1);
-          const resortLabel = resort === 'wdw' ? 'Disney World' : 'Disneyland';
-          notes.push(
-            `Although ${lowerCons}, it is expected to be less busy than the other ${resortLabel} parks`
-          );
+          factors.push({ label: 'Seasonal Crowd Trend', impact: 'positive', detail: crowd.pros });
+        } else if (crowd.cons) {
+          if (isLightestCrowdPark) {
+            const lowerCons = crowd.cons.charAt(0).toLowerCase() + crowd.cons.slice(1);
+            const resortLabel = resort === 'wdw' ? 'Disney World' : 'Disneyland';
+            const msg = `Although ${lowerCons}, it is expected to be less busy than the other ${resortLabel} parks`;
+            notes.push(msg);
+            factors.push({ label: 'Seasonal Crowd Trend', impact: 'neutral', detail: msg });
+          } else {
+            factors.push({ label: 'Seasonal Crowd Trend', impact: 'negative', detail: crowd.cons });
+          }
+        } else {
+          factors.push({
+            label: 'Seasonal Crowd Trend',
+            impact: 'neutral',
+            detail: `Typical ${FULL_DOW_NAMES[dow]} wait times expected for this time of year`,
+          });
         }
 
         // 6. Hotel Transit Convenience (skip Skyliner bonus during Skyliner maintenance)
@@ -1210,9 +1276,17 @@ export async function optimizeBestParksForTrip(
           skylinerDown && transit.mode.toLowerCase().includes('skyliner');
         if (!usesDownSkyliner && transit.oneWayMin <= 16) {
           score += 6;
+          const msg = `Quick ${transit.oneWayMin}m ${transit.mode} ride from ${hotel?.name ?? 'your hotel'}`;
           if (notes.length < 3) {
-            notes.push(`Quick ${transit.oneWayMin}m ${transit.mode} ride from ${hotel?.name ?? 'your hotel'}`);
+            notes.push(msg);
           }
+          factors.push({ label: 'Hotel Transit', impact: 'positive', detail: msg });
+        } else if (usesDownSkyliner) {
+          factors.push({
+            label: 'Hotel Transit',
+            impact: 'neutral',
+            detail: `Disney Skyliner is under scheduled maintenance on this date; complimentary resort buses operate instead`,
+          });
         }
 
         if (notes.length === 0) {
@@ -1225,6 +1299,9 @@ export async function optimizeBestParksForTrip(
           hopParkIds: [],
           baseScore: score,
           reason: `${windowLabel}. ${notes.slice(0, 3).join('. ')}.`,
+          hoursLabel: hoursRange,
+          factors,
+          runnerUpOfDow: crowd.runnerUpOfDow,
         });
       }
     } else {
@@ -1309,6 +1386,29 @@ export async function optimizeBestParksForTrip(
             score -= 18;
           }
 
+          const hopFactors: DayParkRankingFactor[] = [
+            {
+              label: 'Morning + Evening Flow',
+              impact: endHrs.isEarlyClose ? 'negative' : 'positive',
+              detail: `${morningNote}, then ${eveningNote}`,
+            },
+            {
+              label: 'Park-to-Park Transit',
+              impact: effectiveTransitMin <= 24 ? 'positive' : 'neutral',
+              detail: `~${effectiveTransitMin}m via ${effectiveTransitMode}`,
+            },
+          ];
+          if (startCrowd.pros) {
+            hopFactors.push({ label: `${startName} Crowds`, impact: 'positive', detail: startCrowd.pros });
+          } else if (startCrowd.cons) {
+            hopFactors.push({ label: `${startName} Crowds`, impact: 'negative', detail: startCrowd.cons });
+          }
+          if (endCrowd.pros) {
+            hopFactors.push({ label: `${endName} Crowds`, impact: 'positive', detail: endCrowd.pros });
+          } else if (endCrowd.cons) {
+            hopFactors.push({ label: `${endName} Crowds`, impact: 'negative', detail: endCrowd.cons });
+          }
+
           const extraDetail =
             endEvent.delta > 0 && endEvent.note
               ? endEvent.note
@@ -1317,6 +1417,13 @@ export async function optimizeBestParksForTrip(
                 : endEvent.advisoryNote
                   ? endEvent.advisoryNote
                   : startEvent.advisoryNote ?? null;
+          if (extraDetail) {
+            hopFactors.push({
+              label: endEvent.advisoryNote || startEvent.advisoryNote ? 'Event Advisory' : 'Event / Festival Impact',
+              impact: endEvent.delta > 0 || startEvent.delta > 0 ? 'positive' : 'negative',
+              detail: extraDetail,
+            });
+          }
           const suffix = extraDetail ? ` ${extraDetail}.` : '';
 
           dayOpts.push({
@@ -1324,6 +1431,8 @@ export async function optimizeBestParksForTrip(
             hopParkIds: [endId],
             baseScore: score,
             reason: `${dowLabel}: ${morningNote}, then ${eveningNote}.${suffix}`,
+            hoursLabel: `${formatMinutes(startHrs.openMin)}–${formatMinutes(endHrs.closeMin)}`,
+            factors: hopFactors,
           });
         }
       }
@@ -1403,15 +1512,141 @@ export async function optimizeBestParksForTrip(
     }
   }
 
-  return bestPlan.choices.map((choice, idx) => ({
-    dayIndex: idx,
-    dateIso: dayDates[idx],
-    recommendedParkId: choice.primaryParkId,
-    hopParkIds: choice.hopParkIds,
-    reason: choice.reason,
-    schedule: schedulesByDay[idx]?.[choice.primaryParkId] ?? null,
-    schedulesByPark: schedulesByDay[idx] ?? {},
-  }));
+  // Helper to explain why a runner-up ("second-lowest wait") day was chosen over the lowest wait day
+  const resolveRunnerUpReason = (opt: DayOption, dayIdx: number): string => {
+    if (opt.runnerUpOfDow === undefined) return opt.reason;
+    const bestDowName = FULL_DOW_NAMES[opt.runnerUpOfDow];
+    const parkName = PARKS.find((p) => p.id === opt.primaryParkId)?.shortName ?? 'this park';
+    const bestDayIndices = dayDows
+      .map((d, i) => (d === opt.runnerUpOfDow ? i : -1))
+      .filter((i) => i >= 0);
+
+    if (bestDayIndices.length === 0) {
+      return opt.reason.replace(
+        `are a close second-lowest wait day at ${parkName}`,
+        `have the lowest average waits at ${parkName} of the days in your trip`
+      );
+    }
+
+    const otherDayIdx = bestDayIndices.find((i) => i !== dayIdx) ?? bestDayIndices[0];
+    const otherChoice = bestPlan.choices[otherDayIdx];
+    if (!otherChoice || otherChoice.primaryParkId === opt.primaryParkId) {
+      return opt.reason;
+    }
+
+    const otherParkName =
+      PARKS.find((p) => p.id === otherChoice.primaryParkId)?.shortName ?? 'another park';
+    const otherHasExtended = otherChoice.factors.some((f) => f.label === 'Extended Evening Hours');
+    const otherHasSpecial = otherChoice.factors.some((f) => f.label === 'Special Event Ticket');
+    const otherHasLowest = otherChoice.reason.toLowerCase().includes('lowest average waits');
+
+    const whyOtherWon = otherHasSpecial
+      ? `for its special event`
+      : otherHasExtended
+        ? `for its Deluxe Extended Evening Hours`
+        : otherHasLowest
+          ? `since it also has its lowest average waits that day`
+          : `which scored stronger overall for your trip that day`;
+
+    return opt.reason.replace(
+      `are a close second-lowest wait day at ${parkName}`,
+      `are a close second-lowest wait day at ${parkName} (we saved ${bestDowName}—the lowest-wait day—for ${otherParkName} ${whyOtherWon})`
+    );
+  };
+
+  return bestPlan.choices.map((choice, idx) => {
+    const resolvedReason = resolveRunnerUpReason(choice, idx);
+    const chosenKey = `${choice.primaryParkId}|${choice.hopParkIds.join(',')}`;
+
+    // Sort all options for this day by single-day score descending
+    const sortedOpts = [...optionsByDay[idx]].sort((a, b) => b.baseScore - a.baseScore);
+    const isHop = choice.hopParkIds.length > 0;
+    let displayOpts = isHop ? sortedOpts.slice(0, 5) : sortedOpts;
+    if (!displayOpts.some((o) => `${o.primaryParkId}|${o.hopParkIds.join(',')}` === chosenKey)) {
+      displayOpts = [...displayOpts.slice(0, 4), choice];
+    }
+
+    const rankings: DayParkRanking[] = displayOpts.map((opt, rankIdx) => {
+      const optKey = `${opt.primaryParkId}|${opt.hopParkIds.join(',')}`;
+      const isSelected = optKey === chosenKey;
+      const optLabel = [opt.primaryParkId, ...opt.hopParkIds]
+        .map((id) => PARKS.find((p) => p.id === id)?.shortName)
+        .filter(Boolean)
+        .join(' → ');
+
+      const optFactors: DayParkRankingFactor[] = opt.factors.map((f) => {
+        if (isSelected && opt.runnerUpOfDow !== undefined && f.label === 'Seasonal Crowd Trend') {
+          return {
+            ...f,
+            detail: resolveRunnerUpReason({ ...opt, reason: f.detail }, idx),
+          };
+        }
+        if (!isSelected && f.label === 'Event Advisory') {
+          return {
+            ...f,
+            detail: f.detail.replace(/, though it still offers the best overall fit for today$/, ''),
+          };
+        }
+        return f;
+      });
+
+      // Add explicit Trip-Wide Balance context so users understand why #1 single-day score wasn't picked (or why a lower single-day park WAS picked)
+      if (!isHop) {
+        const scheduledOnDays = bestPlan.choices
+          .map((c, dIdx) => (c.primaryParkId === opt.primaryParkId && dIdx !== idx ? dIdx : -1))
+          .filter((dIdx) => dIdx >= 0);
+
+        if (!isSelected && rankIdx === 0 && scheduledOnDays.length > 0) {
+          const otherDay = scheduledOnDays[0];
+          const isBackToBack = Math.abs(otherDay - idx) === 1;
+          optFactors.push({
+            label: 'Trip-Wide Balance',
+            impact: 'neutral',
+            detail: isBackToBack
+              ? `Already scheduled on Day ${otherDay + 1} (${DOW_NAMES[dayDows[otherDay]]}) — skipped here to avoid back-to-back days at ${optLabel}`
+              : `Already scheduled on Day ${otherDay + 1} (${DOW_NAMES[dayDows[otherDay]]}) — saved this day so your trip covers another park`,
+          });
+        } else if (isSelected && rankIdx > 0) {
+          const topOpt = displayOpts[0];
+          const topName = PARKS.find((p) => p.id === topOpt.primaryParkId)?.shortName ?? 'the top single-day park';
+          const topOtherDay = bestPlan.choices.findIndex(
+            (c, dIdx) => c.primaryParkId === topOpt.primaryParkId && dIdx !== idx
+          );
+          optFactors.push({
+            label: 'Trip-Wide Balance',
+            impact: 'positive',
+            detail:
+              topOtherDay >= 0
+                ? `Selected for Day ${idx + 1} because ${topName} is already scheduled on Day ${topOtherDay + 1} (${DOW_NAMES[dayDows[topOtherDay]]}), giving you the best overall trip balance`
+                : `Selected for Day ${idx + 1} to balance all parks across your full trip`,
+          });
+        }
+      }
+
+      return {
+        rank: rankIdx + 1,
+        parkId: opt.primaryParkId,
+        hopParkIds: opt.hopParkIds,
+        label: optLabel,
+        hoursLabel: opt.hoursLabel,
+        score: opt.baseScore,
+        isSelected,
+        summary: isSelected ? resolvedReason : opt.reason,
+        factors: optFactors,
+      };
+    });
+
+    return {
+      dayIndex: idx,
+      dateIso: dayDates[idx],
+      recommendedParkId: choice.primaryParkId,
+      hopParkIds: choice.hopParkIds,
+      reason: resolvedReason,
+      schedule: schedulesByDay[idx]?.[choice.primaryParkId] ?? null,
+      schedulesByPark: schedulesByDay[idx] ?? {},
+      rankings,
+    };
+  });
 }
 
 export function getMultiPassBookingCheatSheet(

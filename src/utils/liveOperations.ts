@@ -348,6 +348,21 @@ function formatHeavierTripDays(heavyDows: number[], tripDows: Set<number>): stri
   return `than ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
 }
 
+const FULL_MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
 function getDayOfWeekCrowdInfo(
   parkId: ParkId,
   dow: number,
@@ -362,7 +377,8 @@ function getDayOfWeekCrowdInfo(
   const day = Number(dStr || 1);
   const mmdd = month * 100 + day;
   const isJanToJul = month >= 1 && month <= 7;
-  const seasonWindow = isJanToJul ? 'January–July' : 'August–December';
+  const monthName = FULL_MONTH_NAMES[(month - 1 + 12) % 12];
+  const dayInMonth = `${fullDay}s in ${monthName}`;
 
   switch (parkId) {
     case 'mk': {
@@ -370,7 +386,7 @@ function getDayOfWeekCrowdInfo(
         if (dow === 0) {
           return {
             delta: 14,
-            pros: `${src} Sundays average the lowest waits at Magic Kingdom during ${seasonWindow}`,
+            pros: `${src} ${dayInMonth} average the lowest waits at Magic Kingdom`,
             cons: null,
           };
         }
@@ -379,8 +395,8 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: 9,
             pros: comp
-              ? `${src} ${seasonWindow} ${fullDay}s run lighter at Magic Kingdom ${comp}`
-              : `${src} ${seasonWindow} ${fullDay}s tend to see lighter waits at Magic Kingdom`,
+              ? `${src} ${dayInMonth} run lighter at Magic Kingdom ${comp}`
+              : `${src} ${dayInMonth} tend to see lighter waits at Magic Kingdom`,
             cons: null,
           };
         }
@@ -388,14 +404,14 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -16,
             pros: null,
-            cons: `${src} ${seasonWindow} ${fullDay}s carry some of Magic Kingdom's heaviest waits`,
+            cons: `${src} ${dayInMonth} carry some of Magic Kingdom's heaviest waits`,
           };
         }
         if (dow === 6) {
           return {
             delta: -14,
             pros: null,
-            cons: `${src} ${seasonWindow} Saturdays bring some of Magic Kingdom’s busiest crowds`,
+            cons: `${src} ${dayInMonth} bring some of Magic Kingdom’s busiest crowds`,
           };
         }
         return { delta: 0, pros: null, cons: null };
@@ -404,7 +420,7 @@ function getDayOfWeekCrowdInfo(
         if (dow === 5 || dow === 0) {
           return {
             delta: 14,
-            pros: `${src} ${fullDay}s average the lowest waits at Magic Kingdom during ${seasonWindow} party season`,
+            pros: `${src} ${dayInMonth} average the lowest waits at Magic Kingdom`,
             cons: null,
           };
         }
@@ -413,8 +429,8 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: 8,
             pros: comp
-              ? `${src} ${seasonWindow} ${fullDay}s run lighter at Magic Kingdom ${comp}`
-              : `${src} ${seasonWindow} ${fullDay}s tend to see lighter lines at Magic Kingdom`,
+              ? `${src} ${dayInMonth} run lighter at Magic Kingdom ${comp}`
+              : `${src} ${dayInMonth} tend to see lighter lines at Magic Kingdom`,
             cons: null,
           };
         }
@@ -422,14 +438,14 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -18,
             pros: null,
-            cons: `${src} ${seasonWindow} Saturdays are Magic Kingdom’s busiest day of the week`,
+            cons: `${src} ${dayInMonth} are Magic Kingdom’s busiest day of the week`,
           };
         }
         if (dow === 1) {
           return {
             delta: -14,
             pros: null,
-            cons: `${src} ${seasonWindow} Mondays carry heavy arrival-week crowds at Magic Kingdom`,
+            cons: `${src} ${dayInMonth} carry heavy arrival-week crowds at Magic Kingdom`,
           };
         }
         return { delta: 0, pros: null, cons: null };
@@ -441,14 +457,14 @@ function getDayOfWeekCrowdInfo(
         if (dow === 0) {
           return {
             delta: 14,
-            pros: `${src} Sundays become EPCOT's lowest-wait day during the festival-free summer window`,
+            pros: `${src} ${dayInMonth} have EPCOT's lowest waits without a festival running`,
             cons: null,
           };
         }
         if (dow === 3 || dow === 2) {
           return {
             delta: 10,
-            pros: `${src} mid-week ${fullDay}s stay light at EPCOT during the summer non-festival window`,
+            pros: `${src} ${dayInMonth} stay light at EPCOT without a festival running`,
             cons: null,
           };
         }
@@ -456,7 +472,7 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -14,
             pros: null,
-            cons: `${src} Mondays carry EPCOT's heaviest waits during the non-festival summer weeks`,
+            cons: `${src} ${dayInMonth} carry EPCOT's heaviest waits`,
           };
         }
         return { delta: 2, pros: null, cons: null };
@@ -464,7 +480,7 @@ function getDayOfWeekCrowdInfo(
       if (dow === 3) {
         return {
           delta: 14,
-          pros: `${src} Wednesdays have the lowest average waits at EPCOT during ${seasonWindow}`,
+          pros: `${src} ${dayInMonth} have the lowest average waits at EPCOT`,
           cons: null,
         };
       }
@@ -473,8 +489,8 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: dow === 2 ? 11 : 8,
           pros: comp
-            ? `${src} ${seasonWindow} ${fullDay}s see calmer EPCOT crowds ${comp}`
-            : `${src} ${seasonWindow} ${fullDay}s are among EPCOT's lowest-wait days`,
+            ? `${src} ${dayInMonth} see calmer EPCOT crowds ${comp}`
+            : `${src} ${dayInMonth} are among EPCOT's lowest-wait days`,
           cons: null,
         };
       }
@@ -482,14 +498,14 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: -16,
           pros: null,
-          cons: `${src} ${seasonWindow} Saturdays draw EPCOT's heaviest festival turnout`,
+          cons: `${src} ${dayInMonth} draw EPCOT's heaviest festival turnout`,
         };
       }
       if (dow === 5 || dow === 1) {
         return {
           delta: -10,
           pros: null,
-          cons: `${src} ${seasonWindow} ${fullDay}s tend to bring busier waits to EPCOT`,
+          cons: `${src} ${dayInMonth} tend to bring busier waits to EPCOT`,
         };
       }
       return { delta: 0, pros: null, cons: null };
@@ -499,7 +515,7 @@ function getDayOfWeekCrowdInfo(
         if (dow === 3 || dow === 0) {
           return {
             delta: 13,
-            pros: `${src} ${fullDay}s tie for the lowest average waits at Hollywood Studios during ${seasonWindow}`,
+            pros: `${src} ${dayInMonth} tie for the lowest average waits at Hollywood Studios`,
             cons: null,
           };
         }
@@ -508,8 +524,8 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: 7,
             pros: comp
-              ? `${src} ${seasonWindow} ${fullDay}s trend lighter at Hollywood Studios ${comp}`
-              : `${src} ${seasonWindow} ${fullDay}s tend to have lighter waits at Hollywood Studios`,
+              ? `${src} ${dayInMonth} trend lighter at Hollywood Studios ${comp}`
+              : `${src} ${dayInMonth} tend to have lighter waits at Hollywood Studios`,
             cons: null,
           };
         }
@@ -517,14 +533,14 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -7,
             pros: null,
-            cons: `${src} ${seasonWindow} Saturdays carry some of Hollywood Studios' busiest waits`,
+            cons: `${src} ${dayInMonth} carry some of Hollywood Studios' busiest waits`,
           };
         }
         if (dow === 5 || dow === 1) {
           return {
             delta: -9,
             pros: null,
-            cons: `${src} ${seasonWindow} ${fullDay}s bring heavier waits to Hollywood Studios`,
+            cons: `${src} ${dayInMonth} bring heavier waits to Hollywood Studios`,
           };
         }
         return { delta: 0, pros: null, cons: null };
@@ -533,14 +549,14 @@ function getDayOfWeekCrowdInfo(
         if (dow === 3 || dow === 4) {
           return {
             delta: 12,
-            pros: `${src} ${fullDay}s average the lowest waits at Hollywood Studios during ${seasonWindow}`,
+            pros: `${src} ${dayInMonth} average the lowest waits at Hollywood Studios`,
             cons: null,
           };
         }
         if (dow === 6) {
           return {
             delta: 5,
-            pros: `${src} ${seasonWindow} Saturdays run comparatively lighter at Hollywood Studios while Magic Kingdom draws non-party weekend crowds`,
+            pros: `${src} ${dayInMonth} run comparatively lighter at Hollywood Studios while Magic Kingdom draws non-party weekend crowds`,
             cons: null,
           };
         }
@@ -548,7 +564,7 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -10,
             pros: null,
-            cons: `${src} ${seasonWindow} ${fullDay}s bring busier waits to Hollywood Studios`,
+            cons: `${src} ${dayInMonth} bring busier waits to Hollywood Studios`,
           };
         }
         return { delta: 0, pros: null, cons: null };
@@ -558,14 +574,14 @@ function getDayOfWeekCrowdInfo(
       if (dow === 3) {
         return {
           delta: 14,
-          pros: `${src} Wednesdays have the lowest average waits at Animal Kingdom during ${seasonWindow}`,
+          pros: `${src} ${dayInMonth} have the lowest average waits at Animal Kingdom`,
           cons: null,
         };
       }
       if (dow === 4) {
         return {
           delta: 11,
-          pros: `${src} Thursdays are a close second-lowest wait day at Animal Kingdom during ${seasonWindow}`,
+          pros: `${src} ${dayInMonth} are a close second-lowest wait day at Animal Kingdom`,
           cons: null,
         };
       }
@@ -574,8 +590,8 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: 7,
           pros: comp
-            ? `${src} ${seasonWindow} Tuesdays run lighter at Animal Kingdom ${comp}`
-            : `${src} ${seasonWindow} Tuesdays are a strong mid-week option at Animal Kingdom`,
+            ? `${src} ${dayInMonth} run lighter at Animal Kingdom ${comp}`
+            : `${src} ${dayInMonth} are a strong mid-week option at Animal Kingdom`,
           cons: null,
         };
       }
@@ -583,14 +599,14 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: -15,
           pros: null,
-          cons: `${src} ${seasonWindow} Saturdays average the heaviest waits at Animal Kingdom`,
+          cons: `${src} ${dayInMonth} average the heaviest waits at Animal Kingdom`,
         };
       }
       if (dow === 0) {
         return {
           delta: -10,
           pros: null,
-          cons: `${src} ${seasonWindow} Sundays run busier at Animal Kingdom than mid-week days`,
+          cons: `${src} ${dayInMonth} run busier at Animal Kingdom than mid-week days`,
         };
       }
       return { delta: 0, pros: null, cons: null };
@@ -600,7 +616,7 @@ function getDayOfWeekCrowdInfo(
         if (dow === 0 || dow === 5) {
           return {
             delta: 13,
-            pros: `${src} ${fullDay}s average the shortest waits at Disneyland during ${seasonWindow}`,
+            pros: `${src} ${dayInMonth} average the shortest waits at Disneyland`,
             cons: null,
           };
         }
@@ -609,8 +625,8 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: 8,
             pros: comp
-              ? `${src} ${seasonWindow} Thursdays run lighter at Disneyland ${comp}`
-              : `${src} ${seasonWindow} Thursdays tend to see lighter lines at Disneyland`,
+              ? `${src} ${dayInMonth} run lighter at Disneyland ${comp}`
+              : `${src} ${dayInMonth} tend to see lighter lines at Disneyland`,
             cons: null,
           };
         }
@@ -618,7 +634,7 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -13,
             pros: null,
-            cons: `${src} ${seasonWindow} ${fullDay}s carry Disneyland's longest waits`,
+            cons: `${src} ${dayInMonth} carry Disneyland's longest waits`,
           };
         }
         return { delta: 0, pros: null, cons: null };
@@ -626,7 +642,7 @@ function getDayOfWeekCrowdInfo(
         if (dow === 3 || dow === 5) {
           return {
             delta: 13,
-            pros: `${src} ${fullDay}s average the shortest waits at Disneyland during ${seasonWindow}`,
+            pros: `${src} ${dayInMonth} average the shortest waits at Disneyland`,
             cons: null,
           };
         }
@@ -635,8 +651,8 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: 8,
             pros: comp
-              ? `${src} ${seasonWindow} Sundays run lighter at Disneyland ${comp}`
-              : `${src} ${seasonWindow} Sundays tend to see lighter lines at Disneyland`,
+              ? `${src} ${dayInMonth} run lighter at Disneyland ${comp}`
+              : `${src} ${dayInMonth} tend to see lighter lines at Disneyland`,
             cons: null,
           };
         }
@@ -644,7 +660,7 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -13,
             pros: null,
-            cons: `${src} ${seasonWindow} ${fullDay}s bring Disneyland's longest waits`,
+            cons: `${src} ${dayInMonth} bring Disneyland's longest waits`,
           };
         }
         return { delta: 0, pros: null, cons: null };
@@ -655,7 +671,7 @@ function getDayOfWeekCrowdInfo(
         if (dow === 1 || dow === 5) {
           return {
             delta: 13,
-            pros: `${src} ${fullDay}s average the shortest waits at Disney California Adventure during ${seasonWindow}`,
+            pros: `${src} ${dayInMonth} average the shortest waits at Disney California Adventure`,
             cons: null,
           };
         }
@@ -664,8 +680,8 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: 7,
             pros: comp
-              ? `${src} ${seasonWindow} Thursdays run lighter at Disney California Adventure ${comp}`
-              : `${src} ${seasonWindow} Thursdays see manageable lines at Disney California Adventure`,
+              ? `${src} ${dayInMonth} run lighter at Disney California Adventure ${comp}`
+              : `${src} ${dayInMonth} see manageable lines at Disney California Adventure`,
             cons: null,
           };
         }
@@ -673,7 +689,7 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -13,
             pros: null,
-            cons: `${src} ${seasonWindow} ${fullDay}s carry Disney California Adventure's longest waits`,
+            cons: `${src} ${dayInMonth} carry Disney California Adventure's longest waits`,
           };
         }
         return { delta: 0, pros: null, cons: null };
@@ -681,7 +697,7 @@ function getDayOfWeekCrowdInfo(
         if (dow === 4 || dow === 5) {
           return {
             delta: 13,
-            pros: `${src} ${fullDay}s have the lowest average waits at Disney California Adventure during ${seasonWindow}`,
+            pros: `${src} ${dayInMonth} have the lowest average waits at Disney California Adventure`,
             cons: null,
           };
         }
@@ -689,7 +705,7 @@ function getDayOfWeekCrowdInfo(
           return {
             delta: -13,
             pros: null,
-            cons: `${src} ${seasonWindow} ${fullDay}s carry the heaviest waits at Disney California Adventure`,
+            cons: `${src} ${dayInMonth} carry the heaviest waits at Disney California Adventure`,
           };
         }
         return { delta: 0, pros: null, cons: null };
@@ -762,101 +778,112 @@ function getDateSpecificImpact(
     };
   }
 
+  const chosenParkName = PARKS.find((p) => p.id === parkId)?.shortName ?? 'this park';
+
   if (dateIso >= '2027-01-06' && dateIso <= '2027-01-10') {
     if (parkId === 'epcot' || parkId === 'mk') {
-      return {
-        delta: -6,
-        note: 'Walt Disney World Marathon Weekend brings early road detours and heavier post-race crowds to MK/EPCOT',
-      };
+      return { delta: -6, note: null };
     }
     if (parkId === 'ak') {
       return {
         delta: 4,
-        note: 'Walt Disney World Marathon Weekend crowds concentrate more heavily at EPCOT/MK than Animal Kingdom',
+        note: `runDisney is hosting Walt Disney World Marathon Weekend Jan 6–10. After the races, those crowds typically head to Magic Kingdom and EPCOT rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-01-15' && dateIso <= '2027-01-18') {
     if (parkId === 'hs' || parkId === 'mk') {
+      return { delta: -6, note: null };
+    }
+    if (parkId === 'ak') {
       return {
-        delta: -6,
-        note: 'MLK Weekend & UCA College Cheer/Dance Nationals add extra youth/teen groups to HS and MK',
+        delta: 4,
+        note: `ESPN Wide World of Sports is hosting the UCA College Cheer & Dance National Championship Jan 15–17. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-01-29' && dateIso <= '2027-01-31') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return {
-        delta: -5,
-        note: 'ESPN Wide World of Sports hosts the DII National School Spirit Championships (Jan 29–31), adding evening cheer/dance groups',
-      };
+      return { delta: -5, note: null };
     }
     if (parkId === 'ak') {
       return {
         delta: 4,
-        note: 'ESPN DII School Spirit Championship groups (Jan 29–31) typically head to HS/MK evenings rather than Animal Kingdom',
+        note: `ESPN Wide World of Sports is hosting the DII National School Spirit Championships Jan 29–31. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-02-04' && dateIso <= '2027-02-07') {
     if (parkId === 'hs' || parkId === 'mk') {
+      return { delta: -6, note: null };
+    }
+    if (parkId === 'ak') {
       return {
-        delta: -6,
-        note: 'UCA National High School Cheerleading Championship (Feb 4–7) increases afternoon/evening crowds at HS and MK',
+        delta: 4,
+        note: `ESPN Wide World of Sports is hosting the UCA National High School Cheerleading Championship Feb 4–7. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-02-25' && dateIso <= '2027-03-01') {
     if (parkId === 'epcot' || parkId === 'mk') {
+      return { delta: -6, note: null };
+    }
+    if (parkId === 'ak') {
       return {
-        delta: -6,
-        note: 'Disney Princess Half Marathon Weekend (Feb 25–Mar 1) brings morning race traffic and heavier afternoon EPCOT/MK crowds',
+        delta: 4,
+        note: `runDisney is hosting Disney Princess Half Marathon Weekend Feb 25–Mar 1. After the races, those crowds typically head to Magic Kingdom and EPCOT rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-03-12' && dateIso <= '2027-03-14') {
     if (parkId === 'hs' || parkId === 'mk') {
+      return { delta: -5, note: null };
+    }
+    if (parkId === 'ak') {
       return {
-        delta: -5,
-        note: 'UCA/UDA All Star National Championships (Mar 12–14) bring extra competition groups to HS and MK',
+        delta: 4,
+        note: `ESPN Wide World of Sports is hosting the UCA/UDA All Star National Championships Mar 12–14. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-04-08' && dateIso <= '2027-04-11') {
     if (parkId === 'epcot') {
+      return { delta: -5, note: null };
+    }
+    if (parkId === 'ak') {
       return {
-        delta: -5,
-        note: 'runDisney Springtime Surprise Weekend (Apr 8–11) adds extra weekend visitors to EPCOT',
+        delta: 3,
+        note: `runDisney is hosting Springtime Surprise Weekend Apr 8–11. After the races, those crowds typically head to EPCOT rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-04-21' && dateIso <= '2027-04-26') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return {
-        delta: -8,
-        note: 'The Cheerleading Worlds (Apr 21–26, 11,000+ athletes) brings heavier afternoon/evening crowds to HS and MK',
-      };
+      return { delta: -8, note: null };
     }
     if (parkId === 'epcot' || parkId === 'ak') {
       return {
         delta: 5,
-        note: 'During The Cheerleading Worlds (Apr 21–26), competition groups concentrate more at MK and HS',
+        note: `ESPN Wide World of Sports is hosting The Cheerleading Worlds Apr 21–26. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-04-29' && dateIso <= '2027-05-02') {
     if (parkId === 'hs' || parkId === 'mk') {
+      return { delta: -6, note: null };
+    }
+    if (parkId === 'ak') {
       return {
-        delta: -6,
-        note: 'The Summit Cheer Championship (Apr 29–May 2) adds heavier evening groups to HS and MK',
+        delta: 4,
+        note: `ESPN Wide World of Sports is hosting The Summit Cheer Championship Apr 29–May 2. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }

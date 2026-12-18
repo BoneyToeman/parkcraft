@@ -3,6 +3,8 @@ import {
   ArrowDown,
   ArrowUp,
   Calendar,
+  CalendarPlus,
+  Check,
   Clock,
   Cloud,
   CloudFog,
@@ -16,6 +18,8 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Share2,
+  Sparkles,
   Sun,
   Sunset,
   Trash2,
@@ -36,6 +40,7 @@ import {
   parseTimeToMin,
   recalculateTimeline,
   type ItineraryItem,
+  type PlanningPriority,
 } from '../utils/itinerary';
 import {
   describeWeatherCode,
@@ -48,6 +53,18 @@ import {
   fetchParkScheduleForDate,
   type DayParkSchedule,
 } from '../utils/parkHours';
+import {
+  buildShareTripUrl,
+  downloadItineraryIcs,
+  fetchLiveParkData,
+  getBookingMilestones,
+  getHotelTransitEstimate,
+  getMultiPassBookingCheatSheet,
+  getUpcomingRefurbishments,
+  optimizeBestParksForTrip,
+  type LiveAttractionStatus,
+  type OptimizedDayRecommendation,
+} from '../utils/liveOperations';
 import {
   formatDistanceToPark,
   getAppleMapsWalkingUrl,
@@ -74,6 +91,9 @@ export interface SavedDayPlan {
   useLL: boolean;
   selectedSinglePassIds?: string[];
   minChildHeight: number;
+  riderSwitchMode?: boolean;
+  planningPriority?: PlanningPriority;
+  middayBreakMin?: 0 | 90 | 120;
   selectedRides: string[];
   items: ItineraryItem[];
   removedAttractions: string[];
@@ -215,6 +235,15 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     initialDay0?.selectedSinglePassIds ?? []
   );
   const [minChildHeight, setMinChildHeight] = useState<number>(initialDay0?.minChildHeight ?? 0);
+  const [riderSwitchMode, setRiderSwitchMode] = useState<boolean>(
+    initialDay0?.riderSwitchMode ?? false
+  );
+  const [planningPriority, setPlanningPriority] = useState<PlanningPriority>(
+    initialDay0?.planningPriority ?? 'balanced'
+  );
+  const [middayBreakMin, setMiddayBreakMin] = useState<0 | 90 | 120>(
+    initialDay0?.middayBreakMin ?? 0
+  );
   const [selectedRides, setSelectedRides] = useState<string[]>(
     initialDay0?.selectedRides ?? DEFAULT_SELECTED[initialResort === 'wdw' ? 'mk' : 'dl']
   );
@@ -234,6 +263,11 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const [showAddForm, setShowAddForm] = useState<boolean>(false);
   const [customTitle, setCustomTitle] = useState<string>('');
   const [customDur, setCustomDur] = useState<number>(45);
+  const [liveStatuses, setLiveStatuses] = useState<Record<string, LiveAttractionStatus>>({});
+  const [liveSyncTime, setLiveSyncTime] = useState<string | null>(null);
+  const [optimizingTrip, setOptimizingTrip] = useState<boolean>(false);
+  const [tripOptimizationNote, setTripOptimizationNote] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
 
   const initialGenerated = useMemo(() => {
     if (initialDay0) {
@@ -248,6 +282,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         useLightningLane: initialDay0.useLL,
         selectedSinglePassIds: initialDay0.selectedSinglePassIds ?? [],
         minChildHeight: initialDay0.minChildHeight,
+        riderSwitchMode: initialDay0.riderSwitchMode ?? false,
+        planningPriority: initialDay0.planningPriority ?? 'balanced',
+        middayBreakMin: initialDay0.middayBreakMin ?? 0,
         selectedRideIds: initialDay0.selectedRides,
         selectedRestaurantIds,
       });
@@ -281,6 +318,11 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     () => getDayDateIso(checkInDate, activeDayIndex),
     [checkInDate, activeDayIndex]
   );
+  const todayIso = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }, []);
+  const isViewingToday = activeDayIso === todayIso;
 
   useEffect(() => {
     let cancelled = false;
@@ -291,6 +333,40 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       cancelled = true;
     };
   }, [resort, activeDayIso]);
+
+  // Automatic Live Wait & Ride-Down Sync (polls every 90s without user clicking any button)
+  useEffect(() => {
+    let cancelled = false;
+    const parksToSync = parkHop
+      ? [parkId, ...hopParkIds.filter((id) => id !== parkId)]
+      : [parkId];
+
+    const runSync = async (force = false) => {
+      const results = await Promise.all(
+        parksToSync.map((p) => fetchLiveParkData(p, force))
+      );
+      if (cancelled) return;
+      const merged: Record<string, LiveAttractionStatus> = {};
+      results.forEach((m) => Object.assign(merged, m));
+      setLiveStatuses(merged);
+      setLiveSyncTime(
+        new Date().toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      );
+    };
+
+    runSync(false);
+    const interval = setInterval(() => {
+      runSync(true);
+    }, 90_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [parkId, parkHop, hopParkIds]);
 
   useEffect(() => {
     let cancelled = false;
@@ -347,12 +423,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resort, parkId, parkHop, hopParkIds, activeDayIso]);
 
-  // Regenerate itinerary whenever live weather or live Disney park schedules update
+  // Regenerate itinerary whenever live weather, live Disney park schedules, or today's live wait sync updates
   useEffect(() => {
     const activeHId = hotelByNight?.[activeDayIndex] ?? hotelId;
     const activeH =
       HOTELS.find((h) => h.id === activeHId && h.resort === resort) ??
       HOTELS.find((h) => h.resort === resort);
+    const transit = getHotelTransitEstimate(activeH, parkId);
     const adapted = generateItinerary({
       primaryParkId: parkId,
       parkHop,
@@ -365,6 +442,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       useLightningLane: useLL,
       selectedSinglePassIds,
       minChildHeight,
+      riderSwitchMode,
+      planningPriority,
+      middayBreakMin,
+      hotelTransitMin: transit.oneWayMin,
+      hotelTransitMode: transit.mode,
+      hotelName: activeH?.name,
+      liveStatuses: isViewingToday ? liveStatuses : undefined,
       selectedRideIds: selectedRides,
       selectedRestaurantIds,
       weatherForecast,
@@ -373,7 +457,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     setItems(adapted.items);
     setRemovedAttractions(adapted.removedAttractions);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weatherForecast, parkSchedules]);
+  }, [weatherForecast, parkSchedules, isViewingToday ? liveStatuses : null]);
 
   // Live browser GPS tracking
   const [gpsEnabled, setGpsEnabled] = useState<boolean>(false);
@@ -514,6 +598,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       useLL,
       selectedSinglePassIds,
       minChildHeight,
+      riderSwitchMode,
+      planningPriority,
+      middayBreakMin,
       selectedRides,
       items,
       removedAttractions,
@@ -541,6 +628,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     useLL,
     selectedSinglePassIds,
     minChildHeight,
+    riderSwitchMode,
+    planningPriority,
+    middayBreakMin,
     selectedRides,
     items,
     removedAttractions,
@@ -556,6 +646,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     HOTELS.find((h) => h.id === activeHotelId && h.resort === resort) ??
     HOTELS.find((h) => h.resort === resort);
   const hasExtendedEvening = Boolean(activeHotel?.extendedEvening);
+  const hotelTransit = useMemo(
+    () => getHotelTransitEstimate(activeHotel, parkId),
+    [activeHotel, parkId]
+  );
 
   const resortParks = useMemo(() => PARKS.filter((p) => p.resort === resort), [resort]);
   const parkCloseMin = useMemo(() => {
@@ -604,10 +698,35 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         useLightningLane: useLL,
         selectedSinglePassIds,
         minChildHeight,
+        riderSwitchMode,
+        planningPriority,
+        middayBreakMin,
+        hotelTransitMin: hotelTransit.oneWayMin,
+        liveStatuses: isViewingToday ? liveStatuses : undefined,
         selectedRideIds: selectedRides,
         parkSchedules,
       }),
-    [parkId, parkHop, hopParkIds, arrivalTimeMin, departureTimeMin, hasSpecialEventTicket, hasExtendedEvening, initialPace, useLL, selectedSinglePassIds, minChildHeight, selectedRides, parkSchedules]
+    [
+      parkId,
+      parkHop,
+      hopParkIds,
+      arrivalTimeMin,
+      departureTimeMin,
+      hasSpecialEventTicket,
+      hasExtendedEvening,
+      initialPace,
+      useLL,
+      selectedSinglePassIds,
+      minChildHeight,
+      riderSwitchMode,
+      planningPriority,
+      middayBreakMin,
+      hotelTransit.oneWayMin,
+      isViewingToday,
+      liveStatuses,
+      selectedRides,
+      parkSchedules,
+    ]
   );
 
   const rebuildPlan = (overrides?: {
@@ -620,6 +739,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     useLL?: boolean;
     selectedSinglePassIds?: string[];
     minChildHeight?: number;
+    riderSwitchMode?: boolean;
+    planningPriority?: PlanningPriority;
+    middayBreakMin?: 0 | 90 | 120;
     selectedRides?: string[];
     skipChangeCount?: boolean;
   }) => {
@@ -632,12 +754,16 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     const nextLL = overrides?.useLL ?? useLL;
     const nextSinglePass = overrides?.selectedSinglePassIds ?? selectedSinglePassIds;
     const nextHeight = overrides?.minChildHeight ?? minChildHeight;
+    const nextRiderSwitch = overrides?.riderSwitchMode ?? riderSwitchMode;
+    const nextPriority = overrides?.planningPriority ?? planningPriority;
+    const nextBreak = overrides?.middayBreakMin ?? middayBreakMin;
     const nextRides = overrides?.selectedRides ?? selectedRides;
 
     if (!overrides?.skipChangeCount) {
       recordPlanChange();
     }
 
+    const transit = getHotelTransitEstimate(activeHotel, nextParkId);
     setDelayMin(0);
     const generated = generateItinerary({
       primaryParkId: nextParkId,
@@ -651,6 +777,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       useLightningLane: nextLL,
       selectedSinglePassIds: nextSinglePass,
       minChildHeight: nextHeight,
+      riderSwitchMode: nextRiderSwitch,
+      planningPriority: nextPriority,
+      middayBreakMin: nextBreak,
+      hotelTransitMin: transit.oneWayMin,
+      hotelTransitMode: transit.mode,
+      hotelName: activeHotel?.name,
+      liveStatuses: isViewingToday ? liveStatuses : undefined,
       selectedRideIds: nextRides,
       selectedRestaurantIds,
       weatherForecast,
@@ -671,7 +804,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const clampArrivalForPark = (p: ParkId, currentArr: number): number => {
     const opts = getArrivalOptions(p, parkSchedules[p], hasSpecialEventTicket);
     if (opts.some((o) => o.min === currentArr)) return currentArr;
-    return opts[0].min; // snap to Early Entry if previous time isn't valid (e.g. 7:30 AM -> 8:30 AM)
+    return opts[0].min; // snap to earliest valid park open / Early Entry
   };
 
   const handleResortChange = (r: ResortId) => {
@@ -745,7 +878,16 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
   const applyDelay = (nextDelay: number) => {
     setDelayMin(nextDelay);
     setItems((prev) =>
-      recalculateTimeline(prev, arrivalTimeMin, nextDelay, parkCloseMin, useLL, selectedSinglePassIds)
+      recalculateTimeline(
+        prev,
+        arrivalTimeMin,
+        nextDelay,
+        parkCloseMin,
+        useLL,
+        selectedSinglePassIds,
+        isViewingToday ? liveStatuses : undefined,
+        planningPriority
+      )
     );
   };
 
@@ -757,7 +899,16 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const copy = [...prev];
       const [moved] = copy.splice(index, 1);
       copy.splice(target, 0, moved);
-      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin, useLL, selectedSinglePassIds);
+      return recalculateTimeline(
+        copy,
+        arrivalTimeMin,
+        delayMin,
+        parkCloseMin,
+        useLL,
+        selectedSinglePassIds,
+        isViewingToday ? liveStatuses : undefined,
+        planningPriority
+      );
     });
   };
 
@@ -770,7 +921,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         delayMin,
         parkCloseMin,
         useLL,
-        selectedSinglePassIds
+        selectedSinglePassIds,
+        isViewingToday ? liveStatuses : undefined,
+        planningPriority
       )
     );
   };
@@ -795,7 +948,16 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const insertAt = Math.min(prev.length, 3);
       const copy = [...prev];
       copy.splice(insertAt, 0, { ...newStop, computedStartMin: 0 });
-      return recalculateTimeline(copy, arrivalTimeMin, delayMin, parkCloseMin, useLL, selectedSinglePassIds);
+      return recalculateTimeline(
+        copy,
+        arrivalTimeMin,
+        delayMin,
+        parkCloseMin,
+        useLL,
+        selectedSinglePassIds,
+        isViewingToday ? liveStatuses : undefined,
+        planningPriority
+      );
     });
     setCustomTitle('');
     setShowAddForm(false);
@@ -811,6 +973,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const savedParks = saved.parkHop ? [saved.primaryParkId, ...saved.hopParkIds] : [saved.primaryParkId];
       const nextDep = saved.departureTimeMin ?? Math.max(...savedParks.map(getParkCloseMin));
       const nextSpecial = saved.hasSpecialEventTicket ?? false;
+      const nextRiderSwitch = saved.riderSwitchMode ?? false;
+      const nextPriority = saved.planningPriority ?? 'balanced';
+      const nextBreak = saved.middayBreakMin ?? 0;
+      const dayHotelId = hotelByNight?.[dayIdx] ?? hotelId;
+      const dayHotel = HOTELS.find((h) => h.id === dayHotelId && h.resort === saved.resort);
+      const dayTransit = getHotelTransitEstimate(dayHotel, saved.primaryParkId);
+
       setResort(saved.resort);
       setParkId(saved.primaryParkId);
       setParkHop(saved.parkHop);
@@ -821,6 +990,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       setUseLL(saved.useLL);
       setSelectedSinglePassIds(nextSingle);
       setMinChildHeight(saved.minChildHeight);
+      setRiderSwitchMode(nextRiderSwitch);
+      setPlanningPriority(nextPriority);
+      setMiddayBreakMin(nextBreak);
       setSelectedRides(saved.selectedRides);
       const generated = generateItinerary({
         primaryParkId: saved.primaryParkId,
@@ -829,10 +1001,17 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         arrivalTimeMin: saved.arrivalTimeMin,
         departureTimeMin: nextDep,
         hasSpecialEventTicket: nextSpecial,
+        hasExtendedEvening: Boolean(dayHotel?.extendedEvening),
         pace: initialPace,
         useLightningLane: saved.useLL,
         selectedSinglePassIds: nextSingle,
         minChildHeight: saved.minChildHeight,
+        riderSwitchMode: nextRiderSwitch,
+        planningPriority: nextPriority,
+        middayBreakMin: nextBreak,
+        hotelTransitMin: dayTransit.oneWayMin,
+        hotelTransitMode: dayTransit.mode,
+        hotelName: dayHotel?.name,
         selectedRideIds: saved.selectedRides,
         selectedRestaurantIds,
       });
@@ -845,6 +1024,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const suggestedPark = defaultOrder[dayIdx % defaultOrder.length];
       const defs = DEFAULT_SELECTED[suggestedPark];
       const nextClose = getParkCloseMin(suggestedPark);
+      const dayHotelId = hotelByNight?.[dayIdx] ?? hotelId;
+      const dayHotel = HOTELS.find((h) => h.id === dayHotelId && h.resort === resort);
+      const dayTransit = getHotelTransitEstimate(dayHotel, suggestedPark);
       setParkId(suggestedPark);
       setParkHop(false);
       setHopParkIds([]);
@@ -861,15 +1043,115 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         arrivalTimeMin: 9 * 60,
         departureTimeMin: nextClose,
         hasSpecialEventTicket: false,
+        hasExtendedEvening: Boolean(dayHotel?.extendedEvening),
         pace: initialPace,
         useLightningLane: false,
         selectedSinglePassIds: [],
         minChildHeight,
+        riderSwitchMode,
+        planningPriority,
+        middayBreakMin,
+        hotelTransitMin: dayTransit.oneWayMin,
+        hotelTransitMode: dayTransit.mode,
+        hotelName: dayHotel?.name,
         selectedRideIds: defs,
         selectedRestaurantIds,
       });
       setItems(generated.items);
       setRemovedAttractions(generated.removedAttractions);
+    }
+  };
+
+  const handleOptimizeBestParks = async () => {
+    setOptimizingTrip(true);
+    try {
+      const recs: OptimizedDayRecommendation[] = await optimizeBestParksForTrip(
+        resort,
+        checkInDate,
+        cappedDays,
+        hotelId,
+        hotelByNight
+      );
+      const nextCal: Record<number, SavedDayPlan> = { ...savedCalendar };
+      recs.forEach((rec) => {
+        const pId = rec.recommendedParkId;
+        const defs = DEFAULT_SELECTED[pId];
+        const closeMin = rec.schedule?.extendedEvening && activeHotel?.extendedEvening
+          ? rec.schedule.extendedEvening.endMin
+          : rec.schedule?.closeMin ?? getParkCloseMin(pId);
+        const openMin = rec.schedule?.openMin ?? parseTimeToMin(PARKS.find((p) => p.id === pId)!.typicalOpen);
+        const existing = nextCal[rec.dayIndex];
+        const nextArr = existing ? clampArrivalForPark(pId, existing.arrivalTimeMin) : openMin;
+        const gen = generateItinerary({
+          primaryParkId: pId,
+          parkHop: false,
+          hopParkIds: [],
+          arrivalTimeMin: nextArr,
+          departureTimeMin: closeMin,
+          hasSpecialEventTicket: false,
+          hasExtendedEvening: Boolean(activeHotel?.extendedEvening),
+          pace: initialPace,
+          useLightningLane: existing?.useLL ?? false,
+          selectedSinglePassIds: [],
+          minChildHeight,
+          riderSwitchMode,
+          planningPriority,
+          middayBreakMin,
+          selectedRideIds: defs,
+          selectedRestaurantIds,
+          parkSchedules: rec.schedule ? { [pId]: rec.schedule } : undefined,
+        });
+        nextCal[rec.dayIndex] = {
+          dayIndex: rec.dayIndex,
+          dateLabel: getDayDateLabel(checkInDate, rec.dayIndex),
+          resort,
+          primaryParkId: pId,
+          parkHop: false,
+          hopParkIds: [],
+          arrivalTimeMin: nextArr,
+          departureTimeMin: closeMin,
+          hasSpecialEventTicket: false,
+          useLL: existing?.useLL ?? false,
+          selectedSinglePassIds: [],
+          minChildHeight,
+          riderSwitchMode,
+          planningPriority,
+          middayBreakMin,
+          selectedRides: defs,
+          items: gen.items,
+          removedAttractions: gen.removedAttractions,
+        };
+      });
+
+      setSavedCalendar(nextCal);
+      try {
+        localStorage.setItem('parkcraft_saved_calendar', JSON.stringify(nextCal));
+      } catch {
+        // ignore storage errors
+      }
+
+      const activeRec = recs[activeDayIndex] ?? recs[0];
+      if (activeRec) {
+        const pId = activeRec.recommendedParkId;
+        const plan = nextCal[activeRec.dayIndex];
+        setParkId(pId);
+        setParkHop(false);
+        setHopParkIds([]);
+        setArrivalTimeMin(plan.arrivalTimeMin);
+        setDepartureTimeMin(plan.departureTimeMin ?? getParkCloseMin(pId));
+        setHasSpecialEventTicket(false);
+        setSelectedSinglePassIds([]);
+        setSelectedRides(plan.selectedRides);
+        setItems(plan.items);
+        setRemovedAttractions(plan.removedAttractions);
+      }
+
+      const summary = recs
+        .map((r) => `Day ${r.dayIndex + 1}: ${PARKS.find((p) => p.id === r.recommendedParkId)?.shortName} (${r.reason})`)
+        .join(' • ');
+      setTripOptimizationNote(`Optimized using live Disney park hours & perks: ${summary}`);
+    } finally {
+      setOptimizingTrip(false);
     }
   };
 
@@ -886,7 +1168,42 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           </p>
         </div>
 
-        <div className="no-print" style={{ display: 'flex', gap: 8 }}>
+        <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="cta-secondary"
+            onClick={() => {
+              const pName = PARKS.find((p) => p.id === parkId)?.shortName ?? 'Disney';
+              const milestones = getBookingMilestones(
+                checkInDate,
+                resort,
+                Boolean(activeHotel && activeHotel.tier !== 'Off-Site')
+              );
+              downloadItineraryIcs(pName, activeDayIso, items, milestones);
+            }}
+          >
+            <CalendarPlus size={15} />
+            Export .ics
+          </button>
+
+          <button
+            type="button"
+            className="cta-secondary"
+            onClick={async () => {
+              const url = buildShareTripUrl();
+              try {
+                await navigator.clipboard.writeText(url);
+                setShareCopied(true);
+                setTimeout(() => setShareCopied(false), 3000);
+              } catch {
+                window.prompt('Copy your shareable family trip link:', url);
+              }
+            }}
+          >
+            {shareCopied ? <Check size={15} color="var(--success)" /> : <Share2 size={15} />}
+            {shareCopied ? 'Link Copied!' : 'Share Family Link'}
+          </button>
+
           <button
             type="button"
             className="cta-secondary"
@@ -923,11 +1240,22 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 borderRadius: 999,
               }}
             >
-              Auto-saved ✓
+              Offline Cached ✓
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="cta-secondary"
+              disabled={optimizingTrip}
+              onClick={handleOptimizeBestParks}
+              style={{ padding: '5px 11px', fontSize: '0.78rem' }}
+            >
+              <Sparkles size={13} color="var(--brand-blue)" />
+              {optimizingTrip ? 'Scoring Live Hours…' : 'Best Park Per Day'}
+            </button>
+
             <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
               Trip Days (max 10):
             </span>
@@ -1016,6 +1344,73 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             );
           })}
         </div>
+
+        {tripOptimizationNote && (
+          <div
+            style={{
+              marginTop: 10,
+              padding: '8px 11px',
+              borderRadius: 9,
+              background: '#eff6ff',
+              border: '1px solid #bfdbfe',
+              fontSize: '0.78rem',
+              color: 'var(--brand-navy)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <span>{tripOptimizationNote}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setTripOptimizationNote(null)}
+              aria-label="Dismiss optimization summary"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
+        {/* 60-Day / 7-Day Booking Window Countdown Strip */}
+        {(() => {
+          const milestones = getBookingMilestones(
+            checkInDate,
+            resort,
+            Boolean(activeHotel && activeHotel.tier !== 'Off-Site')
+          );
+          if (milestones.length === 0) return null;
+          return (
+            <div
+              style={{
+                marginTop: 10,
+                paddingTop: 10,
+                borderTop: '1px solid var(--border-light)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '6px 16px',
+                fontSize: '0.75rem',
+                color: 'var(--ink-secondary)',
+              }}
+            >
+              {milestones.map((ms) => (
+                <span key={ms.label} title={ms.detail}>
+                  <strong style={{ color: 'var(--brand-navy)' }}>{ms.label}:</strong>{' '}
+                  <span className="mono">{ms.targetDateIso}</span>{' '}
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      color: ms.daysUntil <= 0 ? 'var(--success)' : 'var(--brand-blue)',
+                    }}
+                  >
+                    ({ms.daysUntil <= 0 ? 'Open Now!' : `in ${ms.daysUntil}d`})
+                  </span>
+                </span>
+              ))}
+            </div>
+          );
+        })()}
       </div>
 
       <div className="itinerary-grid">
@@ -1312,6 +1707,87 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               <option value={40}>At least 40&quot; (excludes 42&quot;+)</option>
               <option value={44}>At least 44&quot; (excludes 48&quot;)</option>
             </select>
+
+            {minChildHeight > 0 && (
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 8,
+                  marginTop: 8,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  background: riderSwitchMode ? '#f0fdf4' : '#f8fafc',
+                  border: `1px solid ${riderSwitchMode ? '#86efac' : '#e2e8f0'}`,
+                  fontSize: '0.76rem',
+                  color: '#334155',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={riderSwitchMode}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setRiderSwitchMode(next);
+                    rebuildPlan({ riderSwitchMode: next });
+                  }}
+                  style={{ marginTop: 2 }}
+                />
+                <span>
+                  <strong>Split-Party / Rider Switch Mode</strong>
+                  <span style={{ display: 'block', color: '#64748b', fontSize: '0.71rem' }}>
+                    Keep tall rides unlocked &amp; pair each with a nearby kid-friendly attraction
+                  </span>
+                </span>
+              </label>
+            )}
+          </div>
+
+          <div className="form-section">
+            <label className="field-label" htmlFor="priority-select">
+              Planning Priority
+            </label>
+            <select
+              id="priority-select"
+              className="select-input"
+              value={planningPriority}
+              onChange={(e) => {
+                const p = e.target.value as PlanningPriority;
+                setPlanningPriority(p);
+                rebuildPlan({ planningPriority: p });
+              }}
+            >
+              <option value="balanced">Balanced (Smart Mix)</option>
+              <option value="savings">Max Savings (Avoid Paid Passes)</option>
+              <option value="rides">Max Rides (Shortest Waits First)</option>
+              <option value="walking">Less Walking (Cluster by Land)</option>
+            </select>
+          </div>
+
+          <div className="form-section">
+            <label className="field-label" htmlFor="midday-break-select">
+              Midday Resort Break
+            </label>
+            <select
+              id="midday-break-select"
+              className="select-input"
+              value={middayBreakMin}
+              onChange={(e) => {
+                const mins = Number(e.target.value) as 0 | 90 | 120;
+                setMiddayBreakMin(mins);
+                rebuildPlan({ middayBreakMin: mins });
+              }}
+            >
+              <option value={0}>Stay in Park (No hotel break)</option>
+              <option value={90}>90m Resort Rest (+{hotelTransit.oneWayMin * 2}m {hotelTransit.mode})</option>
+              <option value={120}>2h Pool / Nap (+{hotelTransit.oneWayMin * 2}m {hotelTransit.mode})</option>
+            </select>
+            {activeHotel && (
+              <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: 4 }}>
+                From {activeHotel.name}: ~{hotelTransit.oneWayMin}m each way via {hotelTransit.mode}
+              </div>
+            )}
           </div>
 
           <div className="form-section">
@@ -1362,7 +1838,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   <div className="chip-pool">
                     {rides.map((ride) => {
                       const isSelected = selectedRides.includes(ride.id);
-                      const tooTall = minChildHeight > 0 && ride.minHeightInches > minChildHeight;
+                      const tooTall =
+                        minChildHeight > 0 && !riderSwitchMode && ride.minHeightInches > minChildHeight;
+                      const live = liveStatuses[ride.id];
+                      const isDown = live?.status === 'DOWN' || live?.status === 'REFURBISHMENT';
                       return (
                         <button
                           key={ride.id}
@@ -1372,9 +1851,55 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                             tooTall ? 'too-tall' : ''
                           }`}
                           onClick={() => toggleRideChip(ride.id)}
+                          title={
+                            ride.singleRider
+                              ? 'Single Rider line available (cuts standby wait)'
+                              : undefined
+                          }
                         >
                           {ride.name}
                           {ride.minHeightInches > 0 ? ` (${ride.minHeightInches}")` : ''}
+                          {ride.singleRider && (
+                            <span
+                              style={{
+                                marginLeft: 5,
+                                padding: '1px 4px',
+                                borderRadius: 4,
+                                fontSize: '0.62rem',
+                                fontWeight: 700,
+                                background: isSelected ? 'rgba(255,255,255,0.22)' : '#e0f2fe',
+                                color: isSelected ? '#fff' : '#0369a1',
+                              }}
+                            >
+                              SR
+                            </span>
+                          )}
+                          {isDown ? (
+                            <span
+                              style={{
+                                marginLeft: 5,
+                                padding: '1px 4px',
+                                borderRadius: 4,
+                                fontSize: '0.62rem',
+                                fontWeight: 700,
+                                background: '#fee2e2',
+                                color: '#b91c1c',
+                              }}
+                            >
+                              DOWN
+                            </span>
+                          ) : live?.standbyWaitMin != null ? (
+                            <span
+                              style={{
+                                marginLeft: 5,
+                                fontSize: '0.65rem',
+                                fontWeight: 700,
+                                opacity: 0.9,
+                              }}
+                            >
+                              · {live.standbyWaitMin}m
+                            </span>
+                          ) : null}
                         </button>
                       );
                     })}
@@ -2463,6 +2988,158 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             );
           })}
 
+          {/* Automatic Live Wait & Ride-Down Sync Strip */}
+          {(() => {
+            const selectedObjs = ATTRACTIONS.filter((a) => selectedRides.includes(a.id));
+            const liveMatched = selectedObjs.filter((a) => liveStatuses[a.id]?.standbyWaitMin != null);
+            const downSelected = selectedObjs.filter(
+              (a) =>
+                liveStatuses[a.id]?.status === 'DOWN' ||
+                liveStatuses[a.id]?.status === 'REFURBISHMENT'
+            );
+            const usesSkyliner = hotelTransit.mode.toLowerCase().includes('skyliner');
+            const refurbs = getUpcomingRefurbishments(
+              activeDayIso,
+              selectedRides,
+              activeParks,
+              usesSkyliner
+            );
+            const showLlSheet = useLL || capacity.llRecommended;
+            const llSheets = showLlSheet
+              ? activeParks
+                  .map((pId) => {
+                    const pRides = selectedObjs.filter((a) => a.parkId === pId);
+                    const pInfo = PARKS.find((p) => p.id === pId);
+                    return {
+                      parkId: pId,
+                      parkName: pInfo?.shortName ?? pId.toUpperCase(),
+                      sheet: getMultiPassBookingCheatSheet(pRides, pId),
+                    };
+                  })
+                  .filter((x) => x.sheet.tier1.length > 0 || x.sheet.tier2.length > 0)
+              : [];
+
+            return (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '9px 14px',
+                    marginBottom: 12,
+                    borderRadius: 12,
+                    background: downSelected.length > 0 ? '#fef2f2' : '#f0fdf4',
+                    border: `1px solid ${downSelected.length > 0 ? '#fecaca' : '#bbf7d0'}`,
+                    fontSize: '0.8rem',
+                    color: downSelected.length > 0 ? '#991b1b' : '#166534',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '999px',
+                        background: downSelected.length > 0 ? '#dc2626' : '#16a34a',
+                        display: 'inline-block',
+                      }}
+                    />
+                    <strong>Auto Live Wait &amp; Ride-Down Sync</strong>
+                    <span style={{ opacity: 0.85 }}>
+                      {liveSyncTime
+                        ? `Updated ${liveSyncTime} · ${liveMatched.length}/${selectedObjs.length} rides live`
+                        : 'Connecting to live park feed…'}
+                    </span>
+                  </div>
+                  {downSelected.length > 0 ? (
+                    <span style={{ fontWeight: 700 }}>
+                      Currently Down: {downSelected.map((r) => r.name).join(', ')} (auto-deferred)
+                    </span>
+                  ) : (
+                    <span style={{ fontWeight: 600, fontSize: '0.76rem' }}>
+                      All selected rides operating normally
+                    </span>
+                  )}
+                </div>
+
+                {refurbs.length > 0 && (
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      marginBottom: 12,
+                      borderRadius: 12,
+                      background: '#fffbeb',
+                      border: '1px solid #fde68a',
+                      fontSize: '0.8rem',
+                      color: '#92400e',
+                    }}
+                  >
+                    <strong style={{ display: 'block', marginBottom: 4 }}>
+                      Upcoming Closure &amp; Refurbishment Alert
+                    </strong>
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {refurbs.map((refurb) => (
+                        <li key={refurb.id} style={{ marginBottom: 2 }}>
+                          <strong>{refurb.title}:</strong> {refurb.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {llSheets.length > 0 && (
+                  <div
+                    style={{
+                      padding: '11px 14px',
+                      marginBottom: 12,
+                      borderRadius: 12,
+                      background: '#eff6ff',
+                      border: '1px solid #bfdbfe',
+                      fontSize: '0.8rem',
+                      color: '#1e3a8a',
+                    }}
+                  >
+                    <strong style={{ display: 'block', marginBottom: 6 }}>
+                      7:00 AM Lightning Lane Multi Pass Booking Priority
+                    </strong>
+                    {llSheets.map(({ parkId, parkName, sheet }) => (
+                      <div key={parkId} style={{ marginBottom: 6 }}>
+                        {llSheets.length > 1 && (
+                          <span style={{ fontWeight: 700, marginRight: 6 }}>{parkName}:</span>
+                        )}
+                        {sheet.isTieredWdwPark ? (
+                          <span>
+                            {sheet.tier1.length > 0 && (
+                              <>
+                                <strong>Tier 1 (Pick 1 first):</strong>{' '}
+                                {sheet.tier1.map((r) => r.name).join(' → ')}
+                                {sheet.tier2.length > 0 ? ' · ' : ''}
+                              </>
+                            )}
+                            {sheet.tier2.length > 0 && (
+                              <>
+                                <strong>Tier 2 (Pick 2):</strong>{' '}
+                                {sheet.tier2.map((r) => r.name).join(' → ')}
+                              </>
+                            )}
+                          </span>
+                        ) : (
+                          <span>
+                            <strong>Book in sellout order:</strong>{' '}
+                            {[...sheet.tier1, ...sheet.tier2].map((r) => r.name).join(' → ')}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+
           {/* Time Shift & Add Break Toolbar (Rain/Heat button removed) */}
           <div className="live-toolbar">
             <div className="toolbar-group">
@@ -2718,6 +3395,54 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           }`}
                         >
                           {item.strategyTag}
+                        </span>
+                      )}
+                      {item.liveDown && (
+                        <span
+                          className="tag"
+                          style={{
+                            background: '#fee2e2',
+                            color: '#b91c1c',
+                            border: '1px solid #fecaca',
+                          }}
+                        >
+                          Down Live (Auto-Deferred)
+                        </span>
+                      )}
+                      {item.isLiveWait && !item.liveDown && (
+                        <span
+                          className="tag"
+                          style={{
+                            background: '#dcfce7',
+                            color: '#166534',
+                            border: '1px solid #bbf7d0',
+                          }}
+                        >
+                          Live Wait
+                        </span>
+                      )}
+                      {item.singleRiderAvailable && !useLL && (
+                        <span
+                          className="tag"
+                          style={{
+                            background: '#e0f2fe',
+                            color: '#0369a1',
+                            border: '1px solid #bae6fd',
+                          }}
+                        >
+                          Single Rider Available
+                        </span>
+                      )}
+                      {item.riderSwitchPair && (
+                        <span
+                          className="tag"
+                          style={{
+                            background: '#f3e8ff',
+                            color: '#6b21a8',
+                            border: '1px solid #e9d5ff',
+                          }}
+                        >
+                          Rider Switch: {item.riderSwitchPair}
                         </span>
                       )}
                       {item.indoor && item.kind === 'attraction' && (

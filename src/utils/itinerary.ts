@@ -7,6 +7,9 @@ import {
   getSpecialEventHighlights,
   type DayParkSchedule,
 } from './parkHours';
+import type { LiveAttractionStatus } from './liveOperations';
+
+export type PlanningPriority = 'balanced' | 'savings' | 'rides' | 'walking';
 
 export interface ItineraryItem {
   uid: string;
@@ -27,6 +30,10 @@ export interface ItineraryItem {
   swappedFrom?: string;
   computedStartMin: number; // minutes from midnight
   fixedStartMin?: number; // pinned showtime (e.g. Nighttime Spectacular)
+  isLiveWait?: boolean;
+  liveDown?: boolean;
+  singleRiderAvailable?: boolean;
+  riderSwitchPair?: string;
 }
 
 export interface ItineraryConfig {
@@ -39,6 +46,13 @@ export interface ItineraryConfig {
   useLightningLane: boolean;
   selectedSinglePassIds?: string[];
   minChildHeight: number;
+  riderSwitchMode?: boolean;
+  planningPriority?: PlanningPriority;
+  middayBreakMin?: 0 | 90 | 120;
+  hotelTransitMin?: number;
+  hotelTransitMode?: string;
+  hotelName?: string;
+  liveStatuses?: Record<string, LiveAttractionStatus>;
   selectedRideIds: string[];
   selectedRestaurantIds?: string[];
   weatherForecast?: DayWeatherForecast | null;
@@ -192,10 +206,60 @@ function getLandWalkPenalty(fromLand: string | null, toLand: string): number {
   return 16; // Crossing the entire park
 }
 
+function findKidFriendlyPair(ride: Attraction, minChildHeight: number): string | undefined {
+  if (minChildHeight <= 0 || ride.minHeightInches <= minChildHeight) return undefined;
+  const samePark = ATTRACTIONS.filter(
+    (a) =>
+      a.parkId === ride.parkId &&
+      a.id !== ride.id &&
+      (a.minHeightInches === 0 || a.minHeightInches <= minChildHeight)
+  );
+  const sameLand = samePark.find((a) => a.land === ride.land);
+  if (sameLand) return sameLand.name;
+  const neighbors = ADJACENT_LANDS[ride.land] ?? [];
+  const nearLand = samePark.find((a) => neighbors.includes(a.land));
+  return nearLand?.name ?? samePark[0]?.name;
+}
+
+function getEffectiveWaitMin(
+  ride: Attraction,
+  clockMin: number,
+  useLL: boolean,
+  isRopeDrop: boolean,
+  liveStatus?: LiveAttractionStatus,
+  planningPriority: PlanningPriority = 'balanced'
+): { waitMin: number; isLive: boolean; isDown: boolean } {
+  const isDown = liveStatus?.status === 'DOWN' || liveStatus?.status === 'REFURBISHMENT';
+  if (!isRopeDrop && !useLL && planningPriority === 'savings' && ride.singleRider) {
+    return {
+      waitMin: Math.min(20, Math.max(8, Math.round(ride.standbyWaitMin * 0.25))),
+      isLive: false,
+      isDown,
+    };
+  }
+  if (
+    !isRopeDrop &&
+    !useLL &&
+    liveStatus?.status === 'OPERATING' &&
+    typeof liveStatus.standbyWaitMin === 'number'
+  ) {
+    return {
+      waitMin: liveStatus.standbyWaitMin,
+      isLive: true,
+      isDown: false,
+    };
+  }
+  return {
+    waitMin: getTimeOfDayWait(ride, clockMin, useLL, isRopeDrop),
+    isLive: false,
+    isDown,
+  };
+}
+
 /**
- * Smart ride selection combining time-of-day waits, weather, and park location:
- * - Minimizes zig-zagging across the park (+16m penalty for far lands, +6m adjacent, 0m same land)
- * - Only crosses the park if the distant attraction is a legitimate time saver
+ * Smart ride selection combining time-of-day waits, weather, park location, planning priority, and live park status:
+ * - Minimizes zig-zagging across the park (+16m penalty for far lands, +6m adjacent, 0m same land; 2x in 'walking' mode)
+ * - Automatically defers attractions currently marked DOWN/REFURBISHMENT so guests do open rides first
  */
 function pickBestNextRide(
   remaining: Attraction[],
@@ -203,30 +267,50 @@ function pickBestNextRide(
   isFirstOfDay: boolean,
   useLL: boolean,
   weatherForecast?: DayWeatherForecast | null,
-  prevLand: string | null = null
+  prevLand: string | null = null,
+  planningPriority: PlanningPriority = 'balanced',
+  liveStatuses?: Record<string, LiveAttractionStatus>
 ): Attraction {
   const weatherState = isWeatherHarshAtTime(weatherForecast, clockMin);
+  const walkMultiplier = planningPriority === 'walking' ? 2.1 : 1.0;
 
   const scoreRide = (ride: Attraction): number => {
-    const walkPenalty = isFirstOfDay ? 0 : getLandWalkPenalty(prevLand, ride.land);
-    const estWait = getTimeOfDayWait(ride, clockMin, useLL, isFirstOfDay);
+    const walkPenalty = isFirstOfDay ? 0 : getLandWalkPenalty(prevLand, ride.land) * walkMultiplier;
+    const live = liveStatuses?.[ride.id];
+    const { waitMin: estWait, isDown } = getEffectiveWaitMin(
+      ride,
+      clockMin,
+      useLL,
+      isFirstOfDay,
+      live,
+      planningPriority
+    );
 
     let score = walkPenalty;
+
+    // Defer down or refurbished attractions so open rides are tackled first
+    if (isDown) {
+      score += 500;
+    }
 
     // Weather adaptation: strong preference for indoor queues/rides during rain or extreme heat
     if (weatherState.harsh) {
       score += ride.indoor ? -25 : 25;
     }
 
+    if (planningPriority === 'savings' && !useLL && ride.singleRider) {
+      score -= 14;
+    }
+
     if (isFirstOfDay || clockMin < 11 * 60) {
       // Morning: knock out top rope-drop priorities, balanced against crossing the park
-      score += ride.ropeDropPriority * 4;
+      score += ride.ropeDropPriority * (planningPriority === 'rides' ? 5 : 4);
     } else if (!useLL && clockMin >= 11 * 60 && clockMin < 16 * 60 + 30) {
       // Midday standby: prefer indoor & shorter waits + nearby lands
-      score += (ride.indoor ? -18 : 14) + estWait * 0.85;
+      score += (ride.indoor ? -18 : 14) + estWait * (planningPriority === 'rides' ? 1.05 : 0.85);
     } else {
       // Late afternoon / evening / LL: combine priority & wait time with location proximity
-      score += ride.ropeDropPriority * 2.5 + estWait * 0.5;
+      score += ride.ropeDropPriority * 2.5 + estWait * (planningPriority === 'rides' ? 0.65 : 0.5);
     }
 
     return score;
@@ -256,11 +340,18 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
     (a) =>
       activeParks.includes(a.parkId) &&
       config.selectedRideIds.includes(a.id) &&
-      (config.minChildHeight === 0 || a.minHeightInches <= config.minChildHeight)
+      (config.minChildHeight === 0 ||
+        config.riderSwitchMode ||
+        a.minHeightInches <= config.minChildHeight)
   );
 
   const walkBuffer = 12;
-  const mealAndBreakMin = availableMinutes >= 360 ? 105 : availableMinutes >= 210 ? 50 : 0;
+  const breakCost =
+    config.middayBreakMin && config.middayBreakMin > 0
+      ? config.middayBreakMin + (config.hotelTransitMin ?? 20) * 2
+      : 0;
+  const mealAndBreakMin =
+    (availableMinutes >= 360 ? 105 : availableMinutes >= 210 ? 50 : 0) + breakCost;
   let hopTransitMin = 0;
   for (let i = 1; i < activeParks.length; i++) {
     hopTransitMin += getParkHopRoute(activeParks[i - 1], activeParks[i]).recommended.estMinutes;
@@ -279,8 +370,23 @@ export function analyzeDayCapacity(config: ItineraryConfig): CapacityAnalysis {
     const isRopeDrop = idx === 0 && config.arrivalTimeMin <= openMin;
     const hasSinglePass =
       ride.llTier === 'single' && (config.selectedSinglePassIds?.includes(ride.id) ?? false);
-    const sWait = getTimeOfDayWait(ride, standbyClock, hasSinglePass, isRopeDrop);
-    const lWait = getTimeOfDayWait(ride, llClock, ride.llTier === 'multi' || hasSinglePass, isRopeDrop);
+    const live = config.liveStatuses?.[ride.id];
+    const sWait = getEffectiveWaitMin(
+      ride,
+      standbyClock,
+      hasSinglePass,
+      isRopeDrop,
+      live,
+      config.planningPriority ?? 'balanced'
+    ).waitMin;
+    const lWait = getEffectiveWaitMin(
+      ride,
+      llClock,
+      ride.llTier === 'multi' || hasSinglePass,
+      isRopeDrop,
+      live,
+      config.planningPriority ?? 'balanced'
+    ).waitMin;
 
     standbyRideMin += sWait + ride.durationMin + walkBuffer;
     standbyClock += sWait + ride.durationMin + walkBuffer;
@@ -419,12 +525,17 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   let cursor = config.arrivalTimeMin;
   let lunchInserted = false;
   let dinnerInserted = false;
+  let middayBreakInserted = false;
 
   // Pre-calculate ride counts per park so Park Hop splits time proportionally instead of Park 1 consuming the entire day
   const eligibleRidesByPark = activeParks.map((pId) =>
     ATTRACTIONS.filter((a) => a.parkId === pId)
       .filter((a) => config.selectedRideIds.includes(a.id))
-      .filter((a) => (config.minChildHeight === 0 ? true : a.minHeightInches <= config.minChildHeight))
+      .filter((a) =>
+        config.minChildHeight === 0 || config.riderSwitchMode
+          ? true
+          : a.minHeightInches <= config.minChildHeight
+      )
   );
   const totalTransitMin = activeParks.reduce((sum, pId, idx) => {
     if (idx === 0) return sum;
@@ -506,12 +617,45 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
           indoor: true,
           strategyTag: 'Break',
           note: lunchPick
-            ? `Your ${lunchPick.type} must-have — ${lunchPick.note}`
-            : 'Order 20 minutes ahead in the Disney app to skip the counter line.',
+            ? `Your ${lunchPick.type} must-have — ${lunchPick.note}${lunchPick.category === 'quick' ? ' Place Mobile Order 30–45 min early before return windows fill up.' : ''}`
+            : 'Place Mobile Order 30–45 min before noon in the Disney app—peak pickup windows sell out.',
           done: false,
         });
         itemsAddedInPark++;
         cursor += dur + 10 + walkBuffer;
+        continue;
+      }
+
+      // Optional Hotel-Aware Midday Resort Break (1:00 PM - 3:30 PM peak heat & wait window)
+      if (
+        config.middayBreakMin &&
+        config.middayBreakMin > 0 &&
+        !middayBreakInserted &&
+        cursor >= 13 * 60 &&
+        cursor <= 15 * 60 + 30 &&
+        cursor + config.middayBreakMin + (config.hotelTransitMin ?? 20) * 2 + 60 <= showPrepMin
+      ) {
+        middayBreakInserted = true;
+        const oneWay = config.hotelTransitMin ?? 20;
+        const totalBreakDur = config.middayBreakMin + oneWay * 2;
+        const hotelLabel = config.hotelName ?? 'your Disney Resort hotel';
+        const transitLabel = config.hotelTransitMode ?? 'Resort Transit';
+        rawItems.push({
+          uid: 'break-midday-resort',
+          kind: 'break',
+          title: `Midday Resort Rest (${hotelLabel})`,
+          parkId: pId,
+          land: `${transitLabel} (~${oneWay}m each way)`,
+          durationMin: totalBreakDur,
+          waitMin: 0,
+          indoor: true,
+          strategyTag: 'Break',
+          note: `Includes ~${oneWay * 2} min round-trip (${transitLabel}) + ${config.middayBreakMin} min pool/nap recharge during peak midday crowds & heat.`,
+          done: false,
+        });
+        itemsAddedInPark++;
+        prevLand = null;
+        cursor += totalBreakDur + walkBuffer;
         continue;
       }
 
@@ -531,8 +675,8 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
           indoor: true,
           strategyTag: 'Break',
           note: dinnerPick
-            ? `Your ${dinnerPick.type} must-have — ${dinnerPick.note}`
-            : 'Eat before the nighttime show rush.',
+            ? `Your ${dinnerPick.type} must-have — ${dinnerPick.note}${dinnerPick.category === 'quick' ? ' Place Mobile Order 30 min ahead to skip evening counter queues.' : ''}`
+            : 'Eat before the nighttime show rush (Mobile Order 30 min ahead).',
           done: false,
         });
         itemsAddedInPark++;
@@ -569,7 +713,9 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         isRopeDrop,
         config.useLightningLane,
         config.weatherForecast,
-        prevLand
+        prevLand,
+        config.planningPriority ?? 'balanced',
+        config.liveStatuses
       );
       const removeIdx = remaining.findIndex((r) => r.id === ride.id);
       remaining.splice(removeIdx, 1);
@@ -579,7 +725,16 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       const rideUsesMultiPass = ride.llTier === 'multi' && config.useLightningLane;
       const rideUsesLL = !isRopeDrop && (rideUsesSinglePass || rideUsesMultiPass);
 
-      const waitMin = getTimeOfDayWait(ride, cursor, rideUsesLL, isRopeDrop);
+      const live = config.liveStatuses?.[ride.id];
+      const waitEval = getEffectiveWaitMin(
+        ride,
+        cursor,
+        rideUsesLL,
+        isRopeDrop,
+        live,
+        config.planningPriority ?? 'balanced'
+      );
+      const waitMin = waitEval.waitMin;
       const blockMin = waitMin + ride.durationMin + walkBuffer;
 
       // If this ride would overlap the next Special Event show, insert the show first so the ride can run after!
@@ -622,6 +777,10 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
             ? 'Lightning Lane'
             : 'Standby';
 
+      const riderSwitchPair = config.riderSwitchMode
+        ? findKidFriendlyPair(ride, config.minChildHeight)
+        : undefined;
+
       rawItems.push({
         uid: `ride-${ride.id}-${parkIdx}-${rideIdx}`,
         kind: 'attraction',
@@ -637,6 +796,10 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         strategyTag,
         note: ride.tip,
         done: false,
+        isLiveWait: waitEval.isLive,
+        liveDown: waitEval.isDown,
+        singleRiderAvailable: Boolean(ride.singleRider),
+        riderSwitchPair,
       });
 
       prevLand = ride.land;
@@ -740,7 +903,9 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
       0,
       parkCloseMin,
       config.useLightningLane,
-      config.selectedSinglePassIds ?? []
+      config.selectedSinglePassIds ?? [],
+      config.liveStatuses,
+      config.planningPriority ?? 'balanced'
     ),
     removedAttractions,
   };
@@ -750,13 +915,25 @@ function getContextualRideNote(
   ride: Attraction,
   scheduledMin: number,
   useLL: boolean,
-  isRopeDrop: boolean
+  isRopeDrop: boolean,
+  isDown?: boolean,
+  riderSwitchPair?: string,
+  planningPriority: PlanningPriority = 'balanced'
 ): string {
-  const parts: string[] = [ride.tip];
+  const parts: string[] = [];
+  if (isDown) {
+    parts.push('⚠️ Temporarily DOWN live — pushed later while you hit open rides nearby.');
+  }
+  parts.push(ride.tip);
+  if (riderSwitchPair) {
+    parts.push(`Rider Switch Pairing: younger guests can ride ${riderSwitchPair} nearby while older riders go.`);
+  }
   if (useLL && !isRopeDrop && ride.llTip) {
     parts.push(ride.llTip);
   } else if (isRopeDrop) {
     parts.push('Scheduled at rope drop to beat peak waits.');
+  } else if (!useLL && ride.singleRider && planningPriority === 'savings') {
+    parts.push('Estimated using Single Rider line to maximize savings without Lightning Lane.');
   } else if (!useLL && scheduledMin >= 19 * 60) {
     parts.push('Evening slot takes advantage of lighter late-day standby crowds.');
   }
@@ -769,7 +946,9 @@ export function recalculateTimeline(
   delayMinutes: number,
   _parkCloseMin: number = 21 * 60 + 30,
   useLL: boolean = false,
-  selectedSinglePassIds: string[] = []
+  selectedSinglePassIds: string[] = [],
+  liveStatuses?: Record<string, LiveAttractionStatus>,
+  planningPriority: PlanningPriority = 'balanced'
 ): ItineraryItem[] {
   const walkBuffer = 12;
   let cursor = startMinute + delayMinutes;
@@ -785,6 +964,8 @@ export function recalculateTimeline(
     const computedStartMin = cursor;
     let updatedWait = item.waitMin;
     let updatedNote = item.note;
+    let updatedLiveWait = item.isLiveWait;
+    let updatedLiveDown = item.liveDown;
 
     // Dynamically recompute wait time & contextual note for the item's clock time!
     if (item.kind === 'attraction' && item.attractionId) {
@@ -795,8 +976,27 @@ export function recalculateTimeline(
           !isRopeDrop &&
           ((ride.llTier === 'multi' && useLL) ||
             (ride.llTier === 'single' && (singlePassSet.has(ride.id) || item.strategyTag === 'Single Pass')));
-        updatedWait = getTimeOfDayWait(ride, computedStartMin, rideUsesLL, isRopeDrop);
-        updatedNote = getContextualRideNote(ride, computedStartMin, rideUsesLL, isRopeDrop);
+        const live = liveStatuses?.[ride.id];
+        const waitEval = getEffectiveWaitMin(
+          ride,
+          computedStartMin,
+          rideUsesLL,
+          isRopeDrop,
+          live,
+          planningPriority
+        );
+        updatedWait = waitEval.waitMin;
+        updatedLiveWait = waitEval.isLive;
+        updatedLiveDown = waitEval.isDown;
+        updatedNote = getContextualRideNote(
+          ride,
+          computedStartMin,
+          rideUsesLL,
+          isRopeDrop,
+          waitEval.isDown,
+          item.riderSwitchPair,
+          planningPriority
+        );
       }
     }
 
@@ -805,6 +1005,8 @@ export function recalculateTimeline(
       ...item,
       waitMin: updatedWait,
       note: updatedNote,
+      isLiveWait: updatedLiveWait,
+      liveDown: updatedLiveDown,
       computedStartMin,
     };
   });

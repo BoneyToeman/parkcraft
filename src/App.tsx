@@ -4,6 +4,7 @@ import { TripCalculator } from './components/TripCalculator';
 import { DynamicItinerary } from './components/DynamicItinerary';
 import { UnlockModal } from './components/UnlockModal';
 import { type CalcInputs } from './utils/calculator';
+import { applySharedTripFromUrl } from './utils/liveOperations';
 
 type ActiveTab = 'itinerary' | 'calculator';
 
@@ -21,6 +22,7 @@ const DEFAULT_INPUTS: CalcInputs = {
 };
 
 export function App() {
+  useState(() => applySharedTripFromUrl());
   const [activeTab, setActiveTab] = useState<ActiveTab>('itinerary');
   const [isPro, setIsPro] = useState<boolean>(() => {
     try {

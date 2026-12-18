@@ -189,6 +189,8 @@ export interface RefurbishmentNotice {
   title: string;
   reason: string;
   severity: 'warning' | 'info';
+  attractionId?: string;
+  parkId?: ParkId;
 }
 
 export function getUpcomingRefurbishments(
@@ -212,6 +214,8 @@ export function getUpcomingRefurbishments(
       reason:
         'Scheduled for refurbishment starting January 11, 2027 through late 2027—consider swapping this for Haunted Mansion or Jungle Cruise.',
       severity: 'warning',
+      attractionId: 'mk-pirates',
+      parkId: 'mk',
     });
   }
 

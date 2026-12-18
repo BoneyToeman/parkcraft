@@ -17,6 +17,7 @@ import {
   Navigation,
   Plus,
   Printer,
+  RefreshCw,
   RotateCcw,
   Share2,
   Sparkles,
@@ -310,6 +311,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     initialGenerated.removedAttractions
   );
   const [showSwitchRemoved, setShowSwitchRemoved] = useState<boolean>(false);
+  const [openRefurbSwapId, setOpenRefurbSwapId] = useState<string | null>(null);
 
   // Real-time weather forecast & live Disney park calendar
   const [weatherForecast, setWeatherForecast] = useState<DayWeatherForecast | null>(null);
@@ -2502,85 +2504,100 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     <button
                       type="button"
                       className="cta-secondary"
-                      style={{ background: '#fff' }}
+                      style={{
+                        background: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
                       onClick={() => setShowSwitchRemoved((v) => !v)}
                     >
-                      {showSwitchRemoved ? 'Hide Swap Options' : 'Switch Removed Attraction'}
+                      <RefreshCw size={14} />
+                      {showSwitchRemoved ? 'Hide Swap Options' : 'Swap Removed Attraction'}
                     </button>
                   </div>
                 </div>
 
                 {showSwitchRemoved && (() => {
-                  const targetRemName = removedAttractions[0];
                   const includedRides = ATTRACTIONS.filter(
                     (a) =>
                       activeParks.includes(a.parkId) &&
                       selectedRides.includes(a.id) &&
                       !removedAttractions.includes(a.name) &&
-                      (minChildHeight === 0 || a.minHeightInches <= minChildHeight)
+                      (minChildHeight === 0 || riderSwitchMode || a.minHeightInches <= minChildHeight)
                   );
 
-                  const testWithout = (dropIds: string[]) => {
-                    const nextRides = selectedRides.filter((id) => !dropIds.includes(id));
-                    const nextSingle = selectedSinglePassIds.filter((id) => nextRides.includes(id));
-                    const sim = generateItinerary({
-                      primaryParkId: parkId,
-                      parkHop,
-                      hopParkIds,
-                      arrivalTimeMin,
-                      departureTimeMin,
-                      hasSpecialEventTicket,
-                      pace: initialPace,
-                      useLightningLane: useLL,
-                      selectedSinglePassIds: nextSingle,
-                      minChildHeight,
-                      selectedRideIds: nextRides,
-                      selectedRestaurantIds,
-                      weatherForecast,
-                      parkSchedules,
-                    });
-                    return (
-                      !sim.removedAttractions.includes(targetRemName) &&
-                      sim.removedAttractions.length < removedAttractions.length
-                    );
-                  };
-
-                  type SwapChoice = { label: string; dropIds: string[]; totalWait: number };
-                  const oneForOne: SwapChoice[] = [];
-                  const oneForOneIds = new Set<string>();
-
-                  for (const inc of includedRides) {
-                    if (testWithout([inc.id])) {
-                      oneForOne.push({
-                        label: `Keep ${targetRemName} — Remove ${inc.name}`,
-                        dropIds: [inc.id],
-                        totalWait: useLL ? inc.llWaitMin : inc.standbyWaitMin,
+                  const buildSwapOptionsFor = (targetRemName: string) => {
+                    const testWithout = (dropIds: string[]) => {
+                      const nextRides = selectedRides.filter((id) => !dropIds.includes(id));
+                      const nextSingle = selectedSinglePassIds.filter((id) => nextRides.includes(id));
+                      const sim = generateItinerary({
+                        primaryParkId: parkId,
+                        parkHop,
+                        hopParkIds,
+                        arrivalTimeMin,
+                        departureTimeMin,
+                        hasSpecialEventTicket,
+                        hasExtendedEvening,
+                        pace: initialPace,
+                        useLightningLane: useLL,
+                        selectedSinglePassIds: nextSingle,
+                        minChildHeight,
+                        riderSwitchMode,
+                        planningPriority,
+                        middayBreakMin,
+                        hotelTransitMin: hotelTransit.oneWayMin,
+                        hotelTransitMode: hotelTransit.mode,
+                        hotelName: activeHotel?.name,
+                        liveStatuses: isViewingToday ? liveStatuses : undefined,
+                        selectedRideIds: nextRides,
+                        selectedRestaurantIds,
+                        weatherForecast,
+                        parkSchedules,
                       });
-                      oneForOneIds.add(inc.id);
-                    }
-                  }
+                      return (
+                        !sim.removedAttractions.includes(targetRemName) &&
+                        sim.removedAttractions.length < removedAttractions.length
+                      );
+                    };
 
-                  const twoForOne: SwapChoice[] = [];
-                  const remainingForPairs = includedRides.filter((r) => !oneForOneIds.has(r.id));
-                  for (let i = 0; i < remainingForPairs.length; i++) {
-                    for (let j = i + 1; j < remainingForPairs.length; j++) {
-                      const rA = remainingForPairs[i];
-                      const rB = remainingForPairs[j];
-                      if (testWithout([rA.id, rB.id])) {
-                        twoForOne.push({
-                          label: `Keep ${targetRemName} — Remove ${rA.name} & ${rB.name}`,
-                          dropIds: [rA.id, rB.id],
-                          totalWait:
-                            (useLL ? rA.llWaitMin : rA.standbyWaitMin) +
-                            (useLL ? rB.llWaitMin : rB.standbyWaitMin),
+                    type SwapChoice = { label: string; dropIds: string[]; totalWait: number };
+                    const oneForOne: SwapChoice[] = [];
+                    const oneForOneIds = new Set<string>();
+
+                    for (const inc of includedRides) {
+                      if (testWithout([inc.id])) {
+                        oneForOne.push({
+                          label: `Keep ${targetRemName} — Remove ${inc.name}`,
+                          dropIds: [inc.id],
+                          totalWait: useLL ? inc.llWaitMin : inc.standbyWaitMin,
                         });
+                        oneForOneIds.add(inc.id);
                       }
                     }
-                  }
 
-                  oneForOne.sort((a, b) => a.totalWait - b.totalWait);
-                  twoForOne.sort((a, b) => a.totalWait - b.totalWait);
-                  const swapOptions = [...oneForOne, ...twoForOne].slice(0, 8);
+                    const twoForOne: SwapChoice[] = [];
+                    const remainingForPairs = includedRides.filter((r) => !oneForOneIds.has(r.id));
+                    for (let i = 0; i < remainingForPairs.length; i++) {
+                      for (let j = i + 1; j < remainingForPairs.length; j++) {
+                        const rA = remainingForPairs[i];
+                        const rB = remainingForPairs[j];
+                        if (testWithout([rA.id, rB.id])) {
+                          twoForOne.push({
+                            label: `Keep ${targetRemName} — Remove ${rA.name} & ${rB.name}`,
+                            dropIds: [rA.id, rB.id],
+                            totalWait:
+                              (useLL ? rA.llWaitMin : rA.standbyWaitMin) +
+                              (useLL ? rB.llWaitMin : rB.standbyWaitMin),
+                          });
+                        }
+                      }
+                    }
+
+                    oneForOne.sort((a, b) => a.totalWait - b.totalWait);
+                    twoForOne.sort((a, b) => a.totalWait - b.totalWait);
+                    return [...oneForOne, ...twoForOne].slice(0, 8);
+                  };
 
                   return (
                     <div
@@ -2590,50 +2607,75 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                         borderTop: '1px solid #fcd34d',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 6,
+                        gap: 12,
                       }}
                     >
-                      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--brand-navy)' }}>
-                        Choose which attraction(s) to remove so <strong>{targetRemName}</strong> fits in your plan:
-                      </div>
-                      {swapOptions.length > 0 ? (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                          {swapOptions.map((opt) => (
-                            <button
-                              key={opt.dropIds.join('+')}
-                              type="button"
-                              className="cta-secondary"
+                      {removedAttractions.map((targetRemName) => {
+                        const swapOptions = buildSwapOptionsFor(targetRemName);
+                        return (
+                          <div
+                            key={targetRemName}
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 6,
+                              paddingBottom: removedAttractions.length > 1 ? 8 : 0,
+                              borderBottom:
+                                removedAttractions.length > 1 ? '1px dashed #fde68a' : 'none',
+                            }}
+                          >
+                            <div
                               style={{
-                                background: '#fff',
-                                fontSize: '0.77rem',
-                                padding: '6px 10px',
-                                textAlign: 'left',
-                              }}
-                              onClick={() => {
-                                const nextRides = selectedRides.filter(
-                                  (id) => !opt.dropIds.includes(id)
-                                );
-                                const nextSingle = selectedSinglePassIds.filter((id) =>
-                                  nextRides.includes(id)
-                                );
-                                setSelectedRides(nextRides);
-                                setSelectedSinglePassIds(nextSingle);
-                                setShowSwitchRemoved(false);
-                                rebuildPlan({
-                                  selectedRides: nextRides,
-                                  selectedSinglePassIds: nextSingle,
-                                });
+                                fontSize: '0.78rem',
+                                fontWeight: 700,
+                                color: 'var(--brand-navy)',
                               }}
                             >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                          No 1- or 2-attraction swap alone frees enough time for {targetRemName}; try switching to Lightning Lane or removing multiple attractions.
-                        </div>
-                      )}
+                              Choose which attraction(s) to remove so <strong>{targetRemName}</strong> fits in your plan:
+                            </div>
+                            {swapOptions.length > 0 ? (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                {swapOptions.map((opt) => (
+                                  <button
+                                    key={`${targetRemName}-${opt.dropIds.join('+')}`}
+                                    type="button"
+                                    className="cta-secondary"
+                                    style={{
+                                      background: '#fff',
+                                      fontSize: '0.77rem',
+                                      padding: '6px 10px',
+                                      textAlign: 'left',
+                                    }}
+                                    onClick={() => {
+                                      const nextRides = selectedRides.filter(
+                                        (id) => !opt.dropIds.includes(id)
+                                      );
+                                      const nextSingle = selectedSinglePassIds.filter((id) =>
+                                        nextRides.includes(id)
+                                      );
+                                      setSelectedRides(nextRides);
+                                      setSelectedSinglePassIds(nextSingle);
+                                      if (removedAttractions.length <= 1) {
+                                        setShowSwitchRemoved(false);
+                                      }
+                                      rebuildPlan({
+                                        selectedRides: nextRides,
+                                        selectedSinglePassIds: nextSingle,
+                                      });
+                                    }}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                                No 1- or 2-attraction swap alone frees enough time for {targetRemName}; try switching to Lightning Lane or removing multiple attractions.
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })()}
@@ -3083,11 +3125,140 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       Upcoming Closure &amp; Refurbishment Alert
                     </strong>
                     <ul style={{ margin: 0, paddingLeft: 18 }}>
-                      {refurbs.map((refurb) => (
-                        <li key={refurb.id} style={{ marginBottom: 2 }}>
-                          <strong>{refurb.title}:</strong> {refurb.reason}
-                        </li>
-                      ))}
+                      {refurbs.map((refurb) => {
+                        const canSwap =
+                          Boolean(refurb.attractionId && refurb.parkId) &&
+                          refurb.reason.toLowerCase().includes('scheduled for refurbishment');
+                        const refurbAttr = refurb.attractionId
+                          ? ATTRACTIONS.find((a) => a.id === refurb.attractionId)
+                          : undefined;
+                        const swapCandidates = canSwap
+                          ? ATTRACTIONS.filter(
+                              (a) =>
+                                a.parkId === refurb.parkId &&
+                                a.id !== refurb.attractionId &&
+                                !selectedRides.includes(a.id) &&
+                                (minChildHeight === 0 ||
+                                  riderSwitchMode ||
+                                  a.minHeightInches <= minChildHeight)
+                            ).sort((a, b) => {
+                              const aBackup = refurbAttr?.backupId === a.id ? -1 : 0;
+                              const bBackup = refurbAttr?.backupId === b.id ? -1 : 0;
+                              if (aBackup !== bBackup) return aBackup - bBackup;
+                              return a.ropeDropPriority - b.ropeDropPriority;
+                            })
+                          : [];
+                        const isSwapOpen = openRefurbSwapId === refurb.id;
+
+                        return (
+                          <li key={refurb.id} style={{ marginBottom: 6 }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <span>
+                                <strong>{refurb.title}:</strong> {refurb.reason}
+                              </span>
+                              {canSwap && (
+                                <button
+                                  type="button"
+                                  className="cta-secondary"
+                                  style={{
+                                    background: '#fff',
+                                    color: '#92400e',
+                                    borderColor: '#fcd34d',
+                                    padding: '4px 10px',
+                                    fontSize: '0.75rem',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 5,
+                                    flexShrink: 0,
+                                  }}
+                                  onClick={() =>
+                                    setOpenRefurbSwapId((prev) =>
+                                      prev === refurb.id ? null : refurb.id
+                                    )
+                                  }
+                                >
+                                  <RefreshCw size={12} />
+                                  Swap
+                                </button>
+                              )}
+                            </div>
+
+                            {canSwap && isSwapOpen && (
+                              <div
+                                style={{
+                                  marginTop: 8,
+                                  paddingTop: 8,
+                                  borderTop: '1px dashed #fcd34d',
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                }}
+                              >
+                                <label
+                                  htmlFor={`refurb-swap-${refurb.id}`}
+                                  style={{ fontWeight: 600, fontSize: '0.76rem' }}
+                                >
+                                  Swap {refurbAttr?.name ?? 'ride'} with:
+                                </label>
+                                <select
+                                  id={`refurb-swap-${refurb.id}`}
+                                  className="select-input"
+                                  defaultValue=""
+                                  style={{
+                                    maxWidth: 320,
+                                    background: '#fff',
+                                    fontSize: '0.78rem',
+                                    padding: '5px 8px',
+                                  }}
+                                  onChange={(e) => {
+                                    const replacementId = e.target.value;
+                                    if (!replacementId || !refurb.attractionId) return;
+                                    const withoutRefurb = selectedRides.filter(
+                                      (id) => id !== refurb.attractionId
+                                    );
+                                    const nextRides =
+                                      replacementId === '__remove__' ||
+                                      withoutRefurb.includes(replacementId)
+                                        ? withoutRefurb
+                                        : [...withoutRefurb, replacementId];
+                                    const nextSingle = selectedSinglePassIds.filter((id) =>
+                                      nextRides.includes(id)
+                                    );
+                                    setSelectedRides(nextRides);
+                                    setSelectedSinglePassIds(nextSingle);
+                                    setOpenRefurbSwapId(null);
+                                    rebuildPlan({
+                                      selectedRides: nextRides,
+                                      selectedSinglePassIds: nextSingle,
+                                    });
+                                  }}
+                                >
+                                  <option value="" disabled>
+                                    Select a ride to swap with…
+                                  </option>
+                                  {swapCandidates.map((cand) => (
+                                    <option key={cand.id} value={cand.id}>
+                                      {cand.name} ({cand.land} • ~{cand.standbyWaitMin}m standby)
+                                    </option>
+                                  ))}
+                                  <option value="__remove__">
+                                    Just remove {refurbAttr?.name ?? 'attraction'} from plan
+                                  </option>
+                                </select>
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 )}

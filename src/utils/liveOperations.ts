@@ -330,31 +330,47 @@ const FULL_DOW_NAMES = [
   'Saturday',
 ] as const;
 
+const WAIT_DATA_SOURCES = [
+  'Historical wait-time logs show',
+  'Past attendance records indicate',
+  'Multi-year crowd data shows',
+  'Previous wait-time trends show',
+  'Long-term park analytics suggest',
+  'Recorded wait-time patterns show',
+] as const;
+
+function formatHeavierTripDays(heavyDows: number[], tripDows: Set<number>): string | null {
+  const present = heavyDows.filter((d) => tripDows.has(d));
+  if (present.length === 0) return null;
+  if (present.length === 1) return `than ${FULL_DOW_NAMES[present[0]]}s`;
+  const labels = present.map((d) => `${FULL_DOW_NAMES[d]}s`);
+  return `than ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
 function getDayOfWeekCrowdInfo(
   parkId: ParkId,
-  dow: number
+  dow: number,
+  tripDows: Set<number>,
+  dayIdx: number
 ): { delta: number; pros: string | null; cons: string | null } {
   const fullDay = FULL_DOW_NAMES[dow];
+  const src = WAIT_DATA_SOURCES[dayIdx % WAIT_DATA_SOURCES.length];
   switch (parkId) {
-    case 'mk':
+    case 'mk': {
       if (dow === 0) {
         return {
           delta: 14,
-          pros: 'Historical wait-time logs show Sundays average the lowest Magic Kingdom midday waits (~29 min vs ~36 min on Mondays)',
+          pros: `${src} Sundays average the lowest waits at Magic Kingdom`,
           cons: null,
         };
       }
-      if (dow === 4 || dow === 5) {
+      if (dow === 4 || dow === 5 || dow === 2) {
+        const comp = formatHeavierTripDays([1, 6], tripDows);
         return {
-          delta: 10,
-          pros: `Historical wait-time logs show ${fullDay}s (~32 min midday avg) run lighter at Magic Kingdom than Mondays and Saturdays (~36 min)`,
-          cons: null,
-        };
-      }
-      if (dow === 2) {
-        return {
-          delta: 7,
-          pros: 'Historical wait-time logs show Tuesdays (~33 min midday avg) are lighter at Magic Kingdom than Mondays and Saturdays (~36 min)',
+          delta: dow === 2 ? 7 : 10,
+          pros: comp
+            ? `${src} ${fullDay}s run lighter at Magic Kingdom ${comp}`
+            : `${src} ${fullDay}s tend to see lighter crowds at Magic Kingdom`,
           cons: null,
         };
       }
@@ -362,59 +378,70 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: -18,
           pros: null,
-          cons: 'Historical wait-time logs show Mondays have the longest Magic Kingdom waits (~36 min avg) as vacation weeks begin',
+          cons: `${src} Mondays carry some of Magic Kingdom's heaviest arrival-week crowds`,
         };
       }
       if (dow === 6) {
         return {
           delta: -15,
           pros: null,
-          cons: 'Historical wait-time logs show Saturdays are among Magic Kingdom’s busiest days (~35.5 min avg)',
+          cons: `${src} Saturdays bring some of Magic Kingdom’s busiest crowds`,
         };
       }
       return { delta: 0, pros: null, cons: null };
-    case 'epcot':
+    }
+    case 'epcot': {
       if (dow === 3) {
         return {
           delta: 14,
-          pros: 'Historical wait-time logs show Wednesdays average the lowest EPCOT waits (~30 min) ahead of heavier weekend festival crowds',
+          pros: `${src} Wednesdays have the lowest average waits at EPCOT`,
           cons: null,
         };
       }
       if (dow === 2) {
-        return {
-          delta: 10,
-          pros: 'Historical wait-time patterns show Tuesdays avoid both Monday arrival peaks and weekend EPCOT festival crowds',
-          cons: null,
-        };
+        const hasWeekend = tripDows.has(5) || tripDows.has(6) || tripDows.has(0);
+        const hasMonday = tripDows.has(1);
+        let pros = `${src} Tuesdays tend to see calmer crowds at EPCOT`;
+        if (hasWeekend && hasMonday) {
+          pros = `${src} Tuesdays see calmer World Showcase crowds than Mondays and weekends`;
+        } else if (hasWeekend) {
+          pros = `${src} Tuesdays see calmer World Showcase crowds than busy festival weekends`;
+        } else if (hasMonday) {
+          pros = `${src} Tuesdays run lighter at EPCOT than Mondays`;
+        }
+        return { delta: 10, pros, cons: null };
       }
       if (dow === 6) {
         return {
           delta: -16,
           pros: null,
-          cons: 'Historical data shows Saturdays bring heavy local & festival turnout to EPCOT',
+          cons: `${src} Saturdays draw heavy local and festival turnout at EPCOT`,
         };
       }
       if (dow === 5 || dow === 1) {
         return {
           delta: -10,
           pros: null,
-          cons: `Historical data shows ${fullDay}s run busier at EPCOT (~34 min avg waits)`,
+          cons: `${src} ${fullDay}s tend to bring busier waits to EPCOT`,
         };
       }
       return { delta: 2, pros: null, cons: null };
-    case 'hs':
+    }
+    case 'hs': {
       if (dow === 3) {
         return {
           delta: 12,
-          pros: 'Historical wait-time logs show Wednesdays average the lowest Hollywood Studios waits (~37 min vs ~43 min on Saturdays)',
+          pros: `${src} Wednesdays have the lowest average waits at Hollywood Studios`,
           cons: null,
         };
       }
       if (dow === 4 || dow === 0) {
+        const comp = formatHeavierTripDays([1, 6], tripDows);
         return {
           delta: 6,
-          pros: `Historical wait data shows ${fullDay}s trend lighter at Hollywood Studios than peak Mondays/Saturdays`,
+          pros: comp
+            ? `${src} ${fullDay}s trend lighter at Hollywood Studios ${comp}`
+            : `${src} ${fullDay}s tend to have manageable crowds at Hollywood Studios`,
           cons: null,
         };
       }
@@ -422,22 +449,23 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: -12,
           pros: null,
-          cons: 'Historical wait-time logs show Saturdays carry the highest Hollywood Studios waits (~43 min avg)',
+          cons: `${src} Saturdays carry some of Hollywood Studios' busiest waits`,
         };
       }
       if (dow === 1) {
         return {
           delta: -10,
           pros: null,
-          cons: 'Historical data shows Mondays carry heavier resort-wide arrival crowds at Hollywood Studios',
+          cons: `${src} Mondays bring heavier vacation-start crowds to Hollywood Studios`,
         };
       }
       return { delta: 0, pros: null, cons: null };
-    case 'ak':
+    }
+    case 'ak': {
       if (dow === 3 || dow === 4) {
         return {
           delta: 12,
-          pros: `Historical wait-time logs show ${fullDay}s have the lowest Animal Kingdom waits (~35 min vs ~49 min on Saturdays)`,
+          pros: `${src} ${fullDay}s have the lowest average waits at Animal Kingdom`,
           cons: null,
         };
       }
@@ -445,22 +473,26 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: -10,
           pros: null,
-          cons: 'Historical wait-time logs show Saturdays average the longest Animal Kingdom waits (~49 min)',
+          cons: `${src} Saturdays average the heaviest waits at Animal Kingdom`,
         };
       }
       return { delta: 2, pros: null, cons: null };
-    case 'dl':
+    }
+    case 'dl': {
       if (dow === 5 || dow === 0) {
         return {
           delta: 12,
-          pros: `Historical wait-time logs (1.4M+ Disneyland rides) show ${fullDay}s average the shortest waits (~29.5 min vs ~34 min on Mondays)`,
+          pros: `${src} ${fullDay}s average some of the shortest waits at Disneyland`,
           cons: null,
         };
       }
       if (dow === 3 || dow === 4) {
+        const comp = formatHeavierTripDays([1, 6], tripDows);
         return {
           delta: 8,
-          pros: `Historical wait-time data shows ${fullDay}s average ~30.5 min at Disneyland vs ~34 min on Mondays`,
+          pros: comp
+            ? `${src} ${fullDay}s run lighter at Disneyland ${comp}`
+            : `${src} ${fullDay}s tend to see lighter lines at Disneyland`,
           cons: null,
         };
       }
@@ -468,29 +500,33 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: -14,
           pros: null,
-          cons: 'Historical wait-time data shows Mondays have the longest Disneyland waits (~34 min avg)',
+          cons: `${src} Mondays average some of the longest waits at Disneyland`,
         };
       }
       if (dow === 6) {
         return {
           delta: -10,
           pros: null,
-          cons: 'Historical wait-time logs show Saturdays draw heavy weekend turnout (~33+ min avg)',
+          cons: `${src} Saturdays bring heavy weekend crowds to Disneyland`,
         };
       }
       return { delta: 0, pros: null, cons: null };
-    case 'dca':
+    }
+    case 'dca': {
       if (dow === 4 || dow === 5) {
         return {
           delta: 12,
-          pros: `Historical wait-time logs show ${fullDay}s have the lowest DCA waits (~42 min vs ~50 min on Saturdays)`,
+          pros: `${src} ${fullDay}s have the lowest average waits at Disney California Adventure`,
           cons: null,
         };
       }
       if (dow === 3) {
+        const comp = formatHeavierTripDays([6], tripDows);
         return {
           delta: 6,
-          pros: 'Historical wait-time data shows Wednesdays run ~45 min at DCA vs ~50 min on Saturdays',
+          pros: comp
+            ? `${src} Wednesdays run lighter at Disney California Adventure ${comp}`
+            : `${src} Wednesdays tend to bring manageable lines to Disney California Adventure`,
           cons: null,
         };
       }
@@ -498,10 +534,11 @@ function getDayOfWeekCrowdInfo(
         return {
           delta: -12,
           pros: null,
-          cons: 'Historical wait-time logs show Saturdays carry DCA’s highest waits (~50 min avg)',
+          cons: `${src} Saturdays carry the heaviest waits at Disney California Adventure`,
         };
       }
       return { delta: 0, pros: null, cons: null };
+    }
   }
 }
 
@@ -544,6 +581,7 @@ export async function optimizeBestParksForTrip(
     );
     dayDows.push(dt.getDay());
   }
+  const tripDowsSet = new Set(dayDows);
 
   // Fetch schedules for every park & date in parallel
   const schedulesByDay: Record<number, Partial<Record<ParkId, DayParkSchedule>>> = {};
@@ -600,7 +638,7 @@ export async function optimizeBestParksForTrip(
       for (const pId of resortParks) {
         const sched = dayScheds[pId];
         const hrs = getEffectiveHours(pId, sched, hasExtended, hasSpecial);
-        const crowd = getDayOfWeekCrowdInfo(pId, dow);
+        const crowd = getDayOfWeekCrowdInfo(pId, dow, tripDowsSet, idx);
         const transit = getHotelTransitEstimate(hotel, pId);
         let score = crowd.delta;
         const notes: string[] = [];
@@ -672,8 +710,8 @@ export async function optimizeBestParksForTrip(
           const endSched = dayScheds[endId];
           const startHrs = getEffectiveHours(startId, startSched, false, false);
           const endHrs = getEffectiveHours(endId, endSched, hasExtended, hasSpecial);
-          const startCrowd = getDayOfWeekCrowdInfo(startId, dow);
-          const endCrowd = getDayOfWeekCrowdInfo(endId, dow);
+          const startCrowd = getDayOfWeekCrowdInfo(startId, dow, tripDowsSet, idx);
+          const endCrowd = getDayOfWeekCrowdInfo(endId, dow, tripDowsSet, idx);
           const route = getParkHopRoute(startId, endId);
 
           let score = Math.round(startCrowd.delta * 0.6 + endCrowd.delta * 0.6);
@@ -688,7 +726,11 @@ export async function optimizeBestParksForTrip(
             const partyReason = startSched?.specialEvent?.label
               ? ` for ${startSched.specialEvent.label}`
               : '';
-            morningNote = `Start at ${startName} (${formatMinutes(startHrs.openMin)} open) — historical party-day data shows lighter morning lines when ${startName} closes at ${formatMinutes(startHrs.closeMin)}${partyReason} because non-party day guests skip it`;
+            const partySrc =
+              idx % 2 === 0
+                ? 'past party-day data indicates lighter morning lines'
+                : 'multi-year party-day trends show shorter morning waits';
+            morningNote = `Start at ${startName} (${formatMinutes(startHrs.openMin)} open) — ${partySrc} when ${startName} closes at ${formatMinutes(startHrs.closeMin)}${partyReason} because non-party guests avoid it`;
           } else if (startHrs.openMin <= 8 * 60) {
             score += 18;
             morningNote = `Start at ${startName} (earliest ${formatMinutes(startHrs.openMin)} opening on the official calendar)`;

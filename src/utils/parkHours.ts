@@ -240,9 +240,7 @@ export async function fetchParkScheduleForDate(
           }
         : null;
 
-      const isEarlyClose =
-        Boolean(specialEvent) ||
-        (parkInfo?.id !== 'ak' && closeMin <= 19 * 60 + 30);
+      const isEarlyClose = parkInfo?.id !== 'ak' && closeMin <= 19 * 60 + 30;
 
       parsedMonth[dIso] = {
         dateIso: dIso,

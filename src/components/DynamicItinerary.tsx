@@ -1420,12 +1420,12 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               gap: 10,
             }}
           >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <strong style={{ fontSize: '0.8rem' }}>
-                Optimized Park Schedule (Hours, Crowds, Transit &amp; Perks):
+                Optimized Park Schedule (Live Hours &amp; Historical Crowd Data):
               </strong>
               {tripOptimizationNote.map((row) => (
-                <div key={row.dayLabel} style={{ lineHeight: 1.35 }}>
+                <div key={row.dayLabel} style={{ lineHeight: 1.4 }}>
                   <strong>{row.dayLabel}:</strong>{' '}
                   <span style={{ color: 'var(--brand-blue)', fontWeight: 700 }}>
                     {row.parksLabel}
@@ -1433,6 +1433,80 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   — <span style={{ color: '#334155' }}>{row.reason}</span>
                 </div>
               ))}
+              <div
+                style={{
+                  marginTop: 4,
+                  paddingTop: 6,
+                  borderTop: '1px solid #bfdbfe',
+                  fontSize: '0.73rem',
+                  color: '#475569',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '4px 12px',
+                  alignItems: 'center',
+                }}
+              >
+                <strong style={{ color: 'var(--brand-navy)' }}>Data Sources &amp; Further Reading:</strong>
+                <a
+                  href={
+                    resort === 'wdw'
+                      ? 'https://disneyworld.disney.go.com/calendars/five-day/'
+                      : 'https://disneyland.disney.go.com/calendars/day/'
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                >
+                  Official Disney Park Hours Calendar
+                </a>
+                <a
+                  href="https://themeparks.wiki/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                >
+                  ThemeParks.wiki Live Schedule Feed
+                </a>
+                {resort === 'wdw' ? (
+                  <>
+                    <a
+                      href="https://touringplans.com/blog/disney-data-dump-whats-the-best-day-of-the-week-to-visit-the-magic-kingdom/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      TouringPlans: Magic Kingdom Day-of-Week Wait Study
+                    </a>
+                    <a
+                      href="https://talk.thrill-data.com/blogs/entry/68-best-worst-days-to-visit-disney-world-in-2025/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      Thrill Data: Best &amp; Worst Days at Disney World
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <a
+                      href="https://touringplans.com/blog/the-best-day-of-the-week-to-visit-disneyland-disney-california-adventure/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      TouringPlans: Best Days for Disneyland &amp; DCA Study
+                    </a>
+                    <a
+                      href="https://talk.thrill-data.com/blogs/entry/18-disneyland-resort-july-23-wait-time-recap/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      Thrill Data: Disneyland Wait-Time Analysis
+                    </a>
+                  </>
+                )}
+              </div>
             </div>
             <button
               type="button"

@@ -383,7 +383,7 @@ function getDayOfWeekCrowdInfo(
       }
       if (dow === 6) {
         return {
-          delta: -15,
+          delta: -16,
           pros: null,
           cons: `${src} Saturdays bring some of Magic Kingdom’s busiest crowds`,
         };
@@ -447,7 +447,7 @@ function getDayOfWeekCrowdInfo(
       }
       if (dow === 6) {
         return {
-          delta: -12,
+          delta: -6,
           pros: null,
           cons: `${src} Saturdays carry some of Hollywood Studios' busiest waits`,
         };
@@ -471,7 +471,7 @@ function getDayOfWeekCrowdInfo(
       }
       if (dow === 6) {
         return {
-          delta: -10,
+          delta: -14,
           pros: null,
           cons: `${src} Saturdays average the heaviest waits at Animal Kingdom`,
         };
@@ -629,7 +629,7 @@ export async function optimizeBestParksForTrip(
         .map((id) => ({
           name: PARKS.find((p) => p.id === id)!.shortName,
           closeMin: dayScheds[id]!.closeMin,
-          eventLabel: dayScheds[id]?.specialEvent?.label ?? 'a special ticketed event',
+          eventLabel: dayScheds[id]?.specialEvent?.label ?? null,
         }));
 
     const dayOpts: DayOption[] = [];
@@ -639,6 +639,12 @@ export async function optimizeBestParksForTrip(
         const sched = dayScheds[pId];
         const hrs = getEffectiveHours(pId, sched, hasExtended, hasSpecial);
         const crowd = getDayOfWeekCrowdInfo(pId, dow, tripDowsSet, idx);
+        const otherMaxDelta = Math.max(
+          ...resortParks
+            .filter((id) => id !== pId)
+            .map((id) => getDayOfWeekCrowdInfo(id, dow, tripDowsSet, idx).delta)
+        );
+        const isLightestCrowdPark = crowd.delta > otherMaxDelta;
         const transit = getHotelTransitEstimate(hotel, pId);
         let score = crowd.delta;
         const notes: string[] = [];
@@ -671,16 +677,23 @@ export async function optimizeBestParksForTrip(
           const avoided = earlyCloseOthers([pId]);
           if (avoided.length > 0 && !hrs.isExtended) {
             score += 12;
+            const reasonSuffix = avoided[0].eventLabel
+              ? ` for ${avoided[0].eventLabel}`
+              : '';
             notes.push(
-              `${avoided[0].name} closes early at ${formatMinutes(avoided[0].closeMin)} for ${avoided[0].eventLabel}, so this gives you a full evening`
+              `${avoided[0].name} closes early at ${formatMinutes(avoided[0].closeMin)}${reasonSuffix}, so this gives you a full evening`
             );
           }
         }
 
         if (crowd.pros) {
           notes.push(crowd.pros);
-        } else if (crowd.cons && notes.length === 0) {
-          notes.push(crowd.cons);
+        } else if (crowd.cons && isLightestCrowdPark) {
+          const lowerCons = crowd.cons.charAt(0).toLowerCase() + crowd.cons.slice(1);
+          const resortLabel = resort === 'wdw' ? 'Disney World' : 'Disneyland';
+          notes.push(
+            `Although ${lowerCons}, it is expected to be less busy than the other ${resortLabel} parks`
+          );
         }
 
         if (transit.oneWayMin <= 16) {
@@ -692,7 +705,7 @@ export async function optimizeBestParksForTrip(
 
         if (notes.length === 0) {
           const openHours = ((hrs.closeMin - hrs.openMin) / 60).toFixed(1).replace(/\.0$/, '');
-          notes.push(`Provides a full ${openHours}-hour touring window`);
+          notes.push(`Provides a full ${openHours}-hour touring window while saving stronger weekdays for the other parks`);
         }
 
         dayOpts.push({
@@ -721,16 +734,16 @@ export async function optimizeBestParksForTrip(
           let eveningNote = '';
 
           // Morning advantages at start park
-          if (startHrs.isEarlyClose) {
+          if (startHrs.isEarlyClose && startSched?.specialEvent?.label) {
             score += 32;
-            const partyReason = startSched?.specialEvent?.label
-              ? ` for ${startSched.specialEvent.label}`
-              : '';
             const partySrc =
               idx % 2 === 0
                 ? 'past party-day data indicates lighter morning lines'
                 : 'multi-year party-day trends show shorter morning waits';
-            morningNote = `Start at ${startName} (${formatMinutes(startHrs.openMin)} open) — ${partySrc} when ${startName} closes at ${formatMinutes(startHrs.closeMin)}${partyReason} because non-party guests avoid it`;
+            morningNote = `Start at ${startName} (${formatMinutes(startHrs.openMin)} open) — ${partySrc} when ${startName} closes at ${formatMinutes(startHrs.closeMin)} for ${startSched.specialEvent.label} because non-party guests avoid it`;
+          } else if (startHrs.isEarlyClose) {
+            score += 18;
+            morningNote = `Start at ${startName} (${formatMinutes(startHrs.openMin)} open) — single-park guests often skip ${startName} on ${formatMinutes(startHrs.closeMin)} early-close days, keeping morning queues lighter before you hop`;
           } else if (startHrs.openMin <= 8 * 60) {
             score += 18;
             morningNote = `Start at ${startName} (earliest ${formatMinutes(startHrs.openMin)} opening on the official calendar)`;

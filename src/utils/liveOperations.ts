@@ -340,14 +340,6 @@ const WAIT_DATA_SOURCES = [
   'Recorded wait-time patterns show',
 ] as const;
 
-function formatHeavierTripDays(heavyDows: number[], tripDows: Set<number>): string | null {
-  const present = heavyDows.filter((d) => tripDows.has(d));
-  if (present.length === 0) return null;
-  if (present.length === 1) return `than ${FULL_DOW_NAMES[present[0]]}s`;
-  const labels = present.map((d) => `${FULL_DOW_NAMES[d]}s`);
-  return `than ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
-}
-
 const FULL_MONTH_NAMES = [
   'January',
   'February',
@@ -367,7 +359,6 @@ function getDayOfWeekCrowdInfo(
   parkId: ParkId,
   dow: number,
   dateIso: string,
-  tripDows: Set<number>,
   dayIdx: number
 ): { delta: number; pros: string | null; cons: string | null } {
   const fullDay = FULL_DOW_NAMES[dow];
@@ -391,12 +382,9 @@ function getDayOfWeekCrowdInfo(
           };
         }
         if (dow === 4 || dow === 5) {
-          const comp = formatHeavierTripDays([1, 2, 6], tripDows);
           return {
             delta: 9,
-            pros: comp
-              ? `${src} ${dayInMonth} run lighter at Magic Kingdom ${comp}`
-              : `${src} ${dayInMonth} tend to see lighter waits at Magic Kingdom`,
+            pros: `${src} ${dayInMonth} are expected to be calmer at Magic Kingdom than other days`,
             cons: null,
           };
         }
@@ -425,12 +413,9 @@ function getDayOfWeekCrowdInfo(
           };
         }
         if (dow === 2 || dow === 4) {
-          const comp = formatHeavierTripDays([1, 6], tripDows);
           return {
             delta: 8,
-            pros: comp
-              ? `${src} ${dayInMonth} run lighter at Magic Kingdom ${comp}`
-              : `${src} ${dayInMonth} tend to see lighter lines at Magic Kingdom`,
+            pros: `${src} ${dayInMonth} are expected to be calmer at Magic Kingdom than other days`,
             cons: null,
           };
         }
@@ -464,7 +449,7 @@ function getDayOfWeekCrowdInfo(
         if (dow === 3 || dow === 2) {
           return {
             delta: 10,
-            pros: `${src} ${dayInMonth} stay light at EPCOT without a festival running`,
+            pros: `${src} ${dayInMonth} are expected to be calmer at EPCOT than other days`,
             cons: null,
           };
         }
@@ -485,12 +470,9 @@ function getDayOfWeekCrowdInfo(
         };
       }
       if (dow === 2 || dow === 4) {
-        const comp = formatHeavierTripDays([1, 6], tripDows);
         return {
           delta: dow === 2 ? 11 : 8,
-          pros: comp
-            ? `${src} ${dayInMonth} see calmer EPCOT crowds ${comp}`
-            : `${src} ${dayInMonth} are among EPCOT's lowest-wait days`,
+          pros: `${src} ${dayInMonth} are expected to be calmer at EPCOT than other days`,
           cons: null,
         };
       }
@@ -520,12 +502,9 @@ function getDayOfWeekCrowdInfo(
           };
         }
         if (dow === 2 || dow === 4) {
-          const comp = formatHeavierTripDays([5, 6], tripDows);
           return {
             delta: 7,
-            pros: comp
-              ? `${src} ${dayInMonth} trend lighter at Hollywood Studios ${comp}`
-              : `${src} ${dayInMonth} tend to have lighter waits at Hollywood Studios`,
+            pros: `${src} ${dayInMonth} are expected to be calmer at Hollywood Studios than other days`,
             cons: null,
           };
         }
@@ -586,12 +565,9 @@ function getDayOfWeekCrowdInfo(
         };
       }
       if (dow === 2 && isJanToJul) {
-        const comp = formatHeavierTripDays([6, 0], tripDows);
         return {
           delta: 7,
-          pros: comp
-            ? `${src} ${dayInMonth} run lighter at Animal Kingdom ${comp}`
-            : `${src} ${dayInMonth} are a strong mid-week option at Animal Kingdom`,
+          pros: `${src} ${dayInMonth} are expected to be calmer at Animal Kingdom than other days`,
           cons: null,
         };
       }
@@ -621,12 +597,9 @@ function getDayOfWeekCrowdInfo(
           };
         }
         if (dow === 4) {
-          const comp = formatHeavierTripDays([1, 2, 6], tripDows);
           return {
             delta: 8,
-            pros: comp
-              ? `${src} ${dayInMonth} run lighter at Disneyland ${comp}`
-              : `${src} ${dayInMonth} tend to see lighter lines at Disneyland`,
+            pros: `${src} ${dayInMonth} are expected to be calmer at Disneyland than other days`,
             cons: null,
           };
         }
@@ -647,12 +620,9 @@ function getDayOfWeekCrowdInfo(
           };
         }
         if (dow === 0) {
-          const comp = formatHeavierTripDays([1, 6], tripDows);
           return {
             delta: 8,
-            pros: comp
-              ? `${src} ${dayInMonth} run lighter at Disneyland ${comp}`
-              : `${src} ${dayInMonth} tend to see lighter lines at Disneyland`,
+            pros: `${src} ${dayInMonth} are expected to be calmer at Disneyland than other days`,
             cons: null,
           };
         }
@@ -676,12 +646,9 @@ function getDayOfWeekCrowdInfo(
           };
         }
         if (dow === 4) {
-          const comp = formatHeavierTripDays([2, 6], tripDows);
           return {
             delta: 7,
-            pros: comp
-              ? `${src} ${dayInMonth} run lighter at Disney California Adventure ${comp}`
-              : `${src} ${dayInMonth} see manageable lines at Disney California Adventure`,
+            pros: `${src} ${dayInMonth} are expected to be calmer at Disney California Adventure than other days`,
             cons: null,
           };
         }
@@ -782,108 +749,108 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-01-06' && dateIso <= '2027-01-10') {
     if (parkId === 'epcot' || parkId === 'mk') {
-      return { delta: -6, note: null };
+      return { delta: -14, note: null };
     }
     if (parkId === 'ak') {
       return {
-        delta: 4,
-        note: `runDisney is hosting Walt Disney World Marathon Weekend Jan 6–10. After the races, those crowds typically head to Magic Kingdom and EPCOT rather than ${chosenParkName}`,
+        delta: 10,
+        note: `runDisney is hosting Walt Disney World Marathon Weekend Jan 6–10. After today’s races, those crowds typically head to Magic Kingdom and EPCOT rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-01-15' && dateIso <= '2027-01-18') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -6, note: null };
+      return { delta: -14, note: null };
     }
     if (parkId === 'ak') {
       return {
-        delta: 4,
-        note: `ESPN Wide World of Sports is hosting the UCA College Cheer & Dance National Championship Jan 15–17. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
+        delta: 10,
+        note: `ESPN Wide World of Sports is hosting the UCA College Cheer & Dance National Championship Jan 15–17. After today’s event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-01-29' && dateIso <= '2027-01-31') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -5, note: null };
+      return { delta: -14, note: null };
     }
     if (parkId === 'ak') {
       return {
-        delta: 4,
-        note: `ESPN Wide World of Sports is hosting the DII National School Spirit Championships Jan 29–31. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
+        delta: 10,
+        note: `ESPN Wide World of Sports is hosting the DII National School Spirit Championships Jan 29–31. After today’s event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-02-04' && dateIso <= '2027-02-07') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -6, note: null };
+      return { delta: -14, note: null };
     }
     if (parkId === 'ak') {
       return {
-        delta: 4,
-        note: `ESPN Wide World of Sports is hosting the UCA National High School Cheerleading Championship Feb 4–7. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
+        delta: 10,
+        note: `ESPN Wide World of Sports is hosting the UCA National High School Cheerleading Championship Feb 4–7. After today’s event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-02-25' && dateIso <= '2027-03-01') {
     if (parkId === 'epcot' || parkId === 'mk') {
-      return { delta: -6, note: null };
+      return { delta: -14, note: null };
     }
     if (parkId === 'ak') {
       return {
-        delta: 4,
-        note: `runDisney is hosting Disney Princess Half Marathon Weekend Feb 25–Mar 1. After the races, those crowds typically head to Magic Kingdom and EPCOT rather than ${chosenParkName}`,
+        delta: 10,
+        note: `runDisney is hosting Disney Princess Half Marathon Weekend Feb 25–Mar 1. After today’s races, those crowds typically head to Magic Kingdom and EPCOT rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-03-12' && dateIso <= '2027-03-14') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -5, note: null };
+      return { delta: -14, note: null };
     }
     if (parkId === 'ak') {
       return {
-        delta: 4,
-        note: `ESPN Wide World of Sports is hosting the UCA/UDA All Star National Championships Mar 12–14. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
+        delta: 10,
+        note: `ESPN Wide World of Sports is hosting the UCA/UDA All Star National Championships Mar 12–14. After today’s event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-04-08' && dateIso <= '2027-04-11') {
     if (parkId === 'epcot') {
-      return { delta: -5, note: null };
+      return { delta: -12, note: null };
     }
     if (parkId === 'ak') {
       return {
-        delta: 3,
-        note: `runDisney is hosting Springtime Surprise Weekend Apr 8–11. After the races, those crowds typically head to EPCOT rather than ${chosenParkName}`,
+        delta: 8,
+        note: `runDisney is hosting Springtime Surprise Weekend Apr 8–11. After today’s races, those crowds typically head to EPCOT rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-04-21' && dateIso <= '2027-04-26') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -8, note: null };
+      return { delta: -16, note: null };
     }
     if (parkId === 'epcot' || parkId === 'ak') {
       return {
-        delta: 5,
-        note: `ESPN Wide World of Sports is hosting The Cheerleading Worlds Apr 21–26. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
+        delta: 10,
+        note: `ESPN Wide World of Sports is hosting The Cheerleading Worlds Apr 21–26. After today’s event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
 
   if (dateIso >= '2027-04-29' && dateIso <= '2027-05-02') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -6, note: null };
+      return { delta: -14, note: null };
     }
     if (parkId === 'ak') {
       return {
-        delta: 4,
-        note: `ESPN Wide World of Sports is hosting The Summit Cheer Championship Apr 29–May 2. After the event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
+        delta: 10,
+        note: `ESPN Wide World of Sports is hosting The Summit Cheer Championship Apr 29–May 2. After today’s event, those crowds typically head to Magic Kingdom and Hollywood Studios rather than ${chosenParkName}`,
       };
     }
   }
@@ -976,7 +943,6 @@ export async function optimizeBestParksForTrip(
     );
     dayDows.push(dt.getDay());
   }
-  const tripDowsSet = new Set(dayDows);
 
   // Fetch schedules for every park & trip date (+ day before Day 1 to detect rebound crowds) and live 16-day weather in parallel
   const schedulesByDay: Record<number, Partial<Record<ParkId, DayParkSchedule>>> = {};
@@ -1077,7 +1043,7 @@ export async function optimizeBestParksForTrip(
       for (const pId of resortParks) {
         const sched = dayScheds[pId];
         const hrs = getEffectiveHours(pId, sched, hasExtended, hasSpecial);
-        const crowd = getDayOfWeekCrowdInfo(pId, dow, dateIso, tripDowsSet, idx);
+        const crowd = getDayOfWeekCrowdInfo(pId, dow, dateIso, idx);
         const dateEvent = getDateSpecificImpact(resort, pId, dateIso, dow, false);
         const prevEarlyClose = Boolean(prevScheds[pId]?.isEarlyClose);
         const prevCloseMin = prevScheds[pId]?.closeMin;
@@ -1085,7 +1051,7 @@ export async function optimizeBestParksForTrip(
         const otherMaxDelta = Math.max(
           ...resortParks
             .filter((id) => id !== pId)
-            .map((id) => getDayOfWeekCrowdInfo(id, dow, dateIso, tripDowsSet, idx).delta)
+            .map((id) => getDayOfWeekCrowdInfo(id, dow, dateIso, idx).delta)
         );
         const isLightestCrowdPark = crowd.delta > otherMaxDelta;
         const transit = getHotelTransitEstimate(hotel, pId);
@@ -1225,8 +1191,8 @@ export async function optimizeBestParksForTrip(
           const endSched = dayScheds[endId];
           const startHrs = getEffectiveHours(startId, startSched, false, false);
           const endHrs = getEffectiveHours(endId, endSched, hasExtended, hasSpecial);
-          const startCrowd = getDayOfWeekCrowdInfo(startId, dow, dateIso, tripDowsSet, idx);
-          const endCrowd = getDayOfWeekCrowdInfo(endId, dow, dateIso, tripDowsSet, idx);
+          const startCrowd = getDayOfWeekCrowdInfo(startId, dow, dateIso, idx);
+          const endCrowd = getDayOfWeekCrowdInfo(endId, dow, dateIso, idx);
           const startEvent = getDateSpecificImpact(resort, startId, dateIso, dow, true);
           const endEvent = getDateSpecificImpact(resort, endId, dateIso, dow, false);
           const route = getParkHopRoute(startId, endId);
@@ -1345,11 +1311,17 @@ export async function optimizeBestParksForTrip(
         let stepScore = opt.baseScore;
         const nextCounts = { ...node.counts };
 
+        const hasUnvisitedPark = resortParks.some((p) => (nextCounts[p] ?? 0) === 0);
+
         for (const pId of visitedParks) {
           const prevCount = nextCounts[pId] ?? 0;
           if (opt.hopParkIds.length === 0) {
             // Standard 1-park day: strongly prefer visiting every park before repeating
             stepScore -= prevCount * 70;
+            if (prevCount > 0 && hasUnvisitedPark) {
+              // Avoid repeating a park early while other parks still need their first visit
+              stepScore -= 25;
+            }
           } else {
             // Park Hop day: encourage covering all parks while allowing great evening hubs
             stepScore -= prevCount * 28;

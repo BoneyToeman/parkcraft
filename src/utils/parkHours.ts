@@ -16,6 +16,7 @@ export interface DayParkSchedule {
     endMin: number;
   } | null;
   isEarlyClose: boolean;
+  llMultiPassPrice?: number | null;
 }
 
 const PARK_ENTITY_IDS: Record<ParkId, string> = {
@@ -33,6 +34,10 @@ interface RawScheduleEntry {
   description?: string;
   openingTime: string;
   closingTime: string;
+  purchases?: Array<{
+    name?: string;
+    price?: { amount?: number; currency?: string; formatted?: string };
+  }>;
 }
 
 const monthCache = new Map<string, Record<string, DayParkSchedule>>();
@@ -241,6 +246,13 @@ export async function fetchParkScheduleForDate(
         : null;
 
       const isEarlyClose = parkInfo?.id !== 'ak' && closeMin <= 19 * 60 + 30;
+      const llMultiPurchase = (operating.purchases ?? []).find((p) =>
+        (p.name ?? '').toLowerCase().includes('multi pass')
+      );
+      const llMultiPassPrice =
+        typeof llMultiPurchase?.price?.amount === 'number'
+          ? Math.round(llMultiPurchase.price.amount / 100)
+          : null;
 
       parsedMonth[dIso] = {
         dateIso: dIso,
@@ -251,6 +263,7 @@ export async function fetchParkScheduleForDate(
         specialEvent,
         extendedEvening,
         isEarlyClose,
+        llMultiPassPrice,
       };
     }
 

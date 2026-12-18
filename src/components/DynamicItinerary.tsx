@@ -1493,6 +1493,22 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     >
                       TouringPlans: How Time of Year Affects Crowds
                     </a>
+                    <a
+                      href="https://www.espnwwos.com/events"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      ESPN Wide World of Sports Events
+                    </a>
+                    <a
+                      href="https://www.rundisney.com/events"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      runDisney Race Calendar
+                    </a>
                   </>
                 ) : (
                   <>

@@ -5,6 +5,7 @@ import {
   fetchParkScheduleForDate,
   type DayParkSchedule,
 } from './parkHours';
+import { fetchParkWeather, type DayWeatherForecast } from './weather';
 import {
   formatMinutes,
   getParkCloseMin,
@@ -550,14 +551,26 @@ function getEpcotFestivalName(mmdd: number): string | null {
   return null;
 }
 
-function getSeasonalParkContext(
+function isSkylinerMaintenanceDate(dateIso: string): boolean {
+  return (
+    (dateIso >= '2027-01-24' && dateIso <= '2027-01-30') ||
+    (dateIso >= '2028-01-24' && dateIso <= '2028-02-02')
+  );
+}
+
+interface DateEventImpact {
+  delta: number;
+  note: string | null;
+  earlyCloseCause?: string;
+}
+
+function getDateSpecificImpact(
   resort: ResortId,
   parkId: ParkId,
   dateIso: string,
   dow: number,
-  isHopStart: boolean,
-  dayIdx: number
-): { delta: number; note: string } {
+  isHopStart: boolean
+): DateEventImpact {
   const [, mStr, dStr] = dateIso.split('-');
   const m = Number(mStr || 1);
   const d = Number(dStr || 1);
@@ -566,167 +579,174 @@ function getSeasonalParkContext(
   const isMidweek = dow >= 2 && dow <= 4;
 
   if (resort === 'dlr') {
-    if (mmdd >= 1114 || mmdd <= 107) {
+    if (mmdd >= 120 && mmdd <= 218 && parkId === 'dca') {
+      return isWeekend
+        ? { delta: -6, note: 'Lunar New Year at DCA draws heavier weekend local turnout' }
+        : { delta: 5, note: 'Mid-week dates are ideal for DCA’s Lunar New Year booths without weekend crowds' };
+    }
+    if (mmdd >= 301 && mmdd <= 422 && parkId === 'dca') {
+      return isWeekend
+        ? { delta: -6, note: 'DCA Food & Wine Festival draws heavier weekend local turnout' }
+        : { delta: 5, note: 'Weekdays are the best window for DCA Food & Wine Festival booths' };
+    }
+    if (mmdd >= 901 && mmdd <= 1031 && parkId === 'dca' && (dow === 0 || dow === 2 || dow === 4)) {
       return {
-        delta: parkId === 'dl' ? (isMidweek ? 4 : -2) : 2,
-        note:
-          parkId === 'dl'
-            ? 'Holiday season brings Haunted Mansion Holiday and festive overlays (midweek visits dodge peak seasonal lines)'
-            : 'Winter holiday decor and Festival of Holidays menus run alongside calmer crowd flow than next door at Disneyland',
+        delta: isHopStart ? 6 : -6,
+        note: 'Oogie Boogie Bash alters evening DCA hours on this date',
       };
     }
-    if (mmdd >= 120 && mmdd <= 218) {
-      return {
-        delta: parkId === 'dca' ? (isWeekend ? -6 : 5) : 3,
-        note:
-          parkId === 'dca'
-            ? 'Late-winter Lunar New Year celebrations at DCA draw extra weekend locals while weekdays stay lighter'
-            : 'Post-holiday winter value dates keep overall Disneyland wait times lower than spring and summer',
-      };
-    }
-    if (mmdd >= 301 && mmdd <= 422) {
-      return {
-        delta: parkId === 'dca' ? (isWeekend ? -6 : 4) : 0,
-        note:
-          parkId === 'dca'
-            ? 'Spring Break and DCA’s Food & Wine Festival boost weekend turnout, making weekdays ideal'
-            : 'Spring Break travel increases resort demand across March and early April',
-      };
-    }
-    if (mmdd >= 901 && mmdd <= 1031) {
-      return {
-        delta: parkId === 'dca' && (dow === 0 || dow === 2 || dow === 4) ? (isHopStart ? 6 : -6) : 2,
-        note:
-          parkId === 'dca'
-            ? 'Halloween Time and Oogie Boogie Bash alter evening park hours at DCA on select nights'
-            : 'Fall Halloween overlays like Haunted Mansion Holiday draw seasonal demand across the resort',
-      };
-    }
-    if (mmdd >= 601 && mmdd <= 820) {
-      return {
-        delta: 0,
-        note: 'Summer break brings warmer SoCal afternoons and peak nighttime entertainment schedules',
-      };
-    }
+    return { delta: 0, note: null };
+  }
+
+  // Verified 2027 WDW date-specific events (official calendar / runDisney / ESPN WWOS)
+  if (dateIso === '2027-01-26' && parkId === 'mk') {
     return {
-      delta: 2,
-      note: 'Shoulder-season dates typically bring steadier crowd levels than major holiday weeks',
+      delta: isHopStart ? 10 : 0,
+      note: null,
+      earlyCloseCause: 'Disney’s annual Cast Member Service Celebration',
     };
   }
 
-  // Walt Disney World seasonal calendar, festivals & Florida weather
-  const festival = getEpcotFestivalName(mmdd);
-  let delta = 0;
-  let note = '';
+  if (dateIso >= '2027-01-06' && dateIso <= '2027-01-10') {
+    if (parkId === 'epcot' || parkId === 'mk') {
+      return {
+        delta: -6,
+        note: 'Walt Disney World Marathon Weekend brings early road detours and heavier post-race crowds to MK/EPCOT',
+      };
+    }
+    if (parkId === 'ak') {
+      return {
+        delta: 4,
+        note: 'Walt Disney World Marathon Weekend crowds concentrate more heavily at EPCOT/MK than Animal Kingdom',
+      };
+    }
+  }
 
-  // 1. EPCOT Festivals & No-Festival Gap
+  if (dateIso >= '2027-01-15' && dateIso <= '2027-01-18') {
+    if (parkId === 'hs' || parkId === 'mk') {
+      return {
+        delta: -6,
+        note: 'MLK Weekend & UCA College Cheer/Dance Nationals add extra youth/teen groups to HS and MK',
+      };
+    }
+  }
+
+  if (dateIso >= '2027-01-29' && dateIso <= '2027-01-31') {
+    if (parkId === 'hs' || parkId === 'mk') {
+      return {
+        delta: -5,
+        note: 'ESPN Wide World of Sports hosts the DII National School Spirit Championships (Jan 29–31), adding evening cheer/dance groups',
+      };
+    }
+    if (parkId === 'ak') {
+      return {
+        delta: 4,
+        note: 'ESPN DII School Spirit Championship groups (Jan 29–31) typically head to HS/MK evenings rather than Animal Kingdom',
+      };
+    }
+  }
+
+  if (dateIso >= '2027-02-04' && dateIso <= '2027-02-07') {
+    if (parkId === 'hs' || parkId === 'mk') {
+      return {
+        delta: -6,
+        note: 'UCA National High School Cheerleading Championship (Feb 4–7) increases afternoon/evening crowds at HS and MK',
+      };
+    }
+  }
+
+  if (dateIso >= '2027-02-25' && dateIso <= '2027-03-01') {
+    if (parkId === 'epcot' || parkId === 'mk') {
+      return {
+        delta: -6,
+        note: 'Disney Princess Half Marathon Weekend (Feb 25–Mar 1) brings morning race traffic and heavier afternoon EPCOT/MK crowds',
+      };
+    }
+  }
+
+  if (dateIso >= '2027-03-12' && dateIso <= '2027-03-14') {
+    if (parkId === 'hs' || parkId === 'mk') {
+      return {
+        delta: -5,
+        note: 'UCA/UDA All Star National Championships (Mar 12–14) bring extra competition groups to HS and MK',
+      };
+    }
+  }
+
+  if (dateIso >= '2027-04-08' && dateIso <= '2027-04-11') {
+    if (parkId === 'epcot') {
+      return {
+        delta: -5,
+        note: 'runDisney Springtime Surprise Weekend (Apr 8–11) adds extra weekend visitors to EPCOT',
+      };
+    }
+  }
+
+  if (dateIso >= '2027-04-21' && dateIso <= '2027-04-26') {
+    if (parkId === 'hs' || parkId === 'mk') {
+      return {
+        delta: -8,
+        note: 'The Cheerleading Worlds (Apr 21–26, 11,000+ athletes) brings heavier afternoon/evening crowds to HS and MK',
+      };
+    }
+    if (parkId === 'epcot' || parkId === 'ak') {
+      return {
+        delta: 5,
+        note: 'During The Cheerleading Worlds (Apr 21–26), competition groups concentrate more at MK and HS',
+      };
+    }
+  }
+
+  if (dateIso >= '2027-04-29' && dateIso <= '2027-05-02') {
+    if (parkId === 'hs' || parkId === 'mk') {
+      return {
+        delta: -6,
+        note: 'The Summit Cheer Championship (Apr 29–May 2) adds heavier evening groups to HS and MK',
+      };
+    }
+  }
+
+  // EPCOT Festivals (specific park-differentiating midweek vs weekend effect)
+  const festival = getEpcotFestivalName(mmdd);
   if (parkId === 'epcot') {
     if (festival) {
       if (isWeekend) {
-        delta -= mmdd >= 827 ? 10 : 7;
-        note = `${festival} draws heavier local weekend crowds to World Showcase`;
-      } else if (isMidweek) {
-        delta += 6;
-        note = `Mid-week dates are the sweet spot for ${festival} without weekend local crowds`;
-      } else {
-        note = `${festival} is active during your trip`;
+        return {
+          delta: mmdd >= 827 ? -10 : -7,
+          note: `${festival} draws heavier local weekend crowds to World Showcase`,
+        };
+      }
+      if (isMidweek) {
+        return {
+          delta: 7,
+          note: `Mid-week dates are the sweet spot for ${festival} without weekend local crowds`,
+        };
       }
     } else if (mmdd >= 615 && mmdd <= 825) {
-      delta += 6;
-      note = 'Between EPCOT festivals, summer World Showcase crowds run calmer than festival months';
+      return {
+        delta: 6,
+        note: 'Between EPCOT festivals, summer World Showcase crowds run calmer than festival months',
+      };
     }
   }
 
-  // 2. Time-of-year demand tiers & Florida weather dynamics
-  if (mmdd >= 1219 || mmdd <= 104) {
-    // Christmas – New Year's Peak
-    if (parkId === 'epcot') delta += 6;
-    else if (parkId === 'ak') delta += 4;
-    else delta -= 4;
-
-    if (!note) {
-      note =
-        parkId === 'epcot'
-          ? 'During peak Christmas–New Year’s crowds, EPCOT’s spacious World Showcase absorbs heavy volume better than smaller parks'
-          : 'Peak holiday week brings the year’s highest attendance, making early rope drop essential';
+  // Specific park-differentiating summer heat/storm tradeoff (only when park choice actually matters)
+  if (mmdd >= 601 && mmdd <= 814) {
+    if (parkId === 'ak' && isHopStart) {
+      return {
+        delta: 7,
+        note: 'Early-morning Animal Kingdom rope drop beats peak Florida summer heat and afternoon thunderstorms',
+      };
     }
-  } else if (mmdd >= 105 && mmdd <= 212) {
-    // Post-Holiday Winter Value Window + Mild Weather
-    if (parkId === 'ak') delta += 7;
-    else if (parkId === 'mk') delta += 2;
-
-    if (!note) {
-      if (parkId === 'ak') {
-        note =
-          'Mild winter weather and post-holiday value-season dates keep Animal Kingdom’s outdoor trails comfortable all day';
-      } else {
-        const winterPhrases = [
-          'Late-winter value dates sit in one of the quietest post-holiday windows while schools are in session',
-          'Winter off-peak attendance keeps standby lines lighter than spring break and holiday weeks',
-          'Cooler mid-winter travel dates help keep overall resort demand below seasonal averages',
-        ];
-        note = winterPhrases[dayIdx % winterPhrases.length];
-      }
+    if ((parkId === 'epcot' || parkId === 'hs') && !isHopStart) {
+      return {
+        delta: 5,
+        note: 'High indoor air-conditioned attraction coverage handles Florida summer heat and afternoon storms better than outdoor parks',
+      };
     }
-  } else if (mmdd >= 213 && mmdd <= 418) {
-    // Presidents' Day & Spring Break
-    if (parkId === 'epcot' && isMidweek) delta += 3;
-    if (!note) {
-      note =
-        mmdd <= 223
-          ? 'Presidents’ Day holiday travel lifts mid-February attendance above early-winter lows'
-          : 'Spring Break travel increases park demand from March through mid-April';
-    }
-  } else if (mmdd >= 419 && mmdd <= 531) {
-    // Late Spring Shoulder
-    if (parkId === 'ak') delta += 4;
-    if (!note) {
-      note = 'Late-spring shoulder dates offer warm weather and steadier crowds before summer school breaks begin';
-    }
-  } else if (mmdd >= 601 && mmdd <= 814) {
-    // Florida Summer Heat & Afternoon Thunderstorms
-    if (parkId === 'epcot' || parkId === 'hs') {
-      delta += isHopStart ? 0 : 6;
-      if (!note) {
-        note =
-          'Summer heat and afternoon storms favor parks with high indoor air-conditioned attraction coverage';
-      }
-    } else if (parkId === 'ak') {
-      delta += isHopStart ? 7 : -6;
-      if (!note) {
-        note = isHopStart
-          ? 'Early-morning Animal Kingdom rope drop beats peak Florida summer heat and afternoon thunderstorms'
-          : 'Summer afternoons can bring high heat and lightning pauses at Animal Kingdom’s outdoor rides';
-      }
-    } else if (!note) {
-      note = 'Summer break brings extended daylight hours alongside warm Florida afternoon weather';
-    }
-  } else if (mmdd >= 815 && mmdd <= 930) {
-    // Late-Summer / Back-to-School Low Season
-    if (parkId === 'hs' || parkId === 'mk') delta += 4;
-    if (!note) {
-      note =
-        'Back-to-school late-summer dates historically deliver some of the shortest standby waits of the year';
-    }
-  } else if (mmdd >= 1121 && mmdd <= 1129) {
-    // Thanksgiving Peak
-    if (parkId === 'epcot') delta += 4;
-    if (!note) {
-      note = 'Thanksgiving week is one of fall’s busiest travel periods, favoring early arrivals and high-capacity parks';
-    }
-  } else if (mmdd >= 1201 && mmdd <= 1218) {
-    // Early-to-Mid December Holiday Sweet Spot
-    if (!note) {
-      note =
-        'Early-to-mid December features full holiday decor and shows with lighter crowds than Christmas week';
-    }
-  } else if (!note) {
-    // Fall (Oct 1 – Nov 20)
-    note =
-      'Fall travel brings mild temperatures alongside seasonal Halloween/holiday party transitions';
   }
 
-  return { delta, note };
+  return { delta: 0, note: null };
 }
 
 function getEffectiveHours(
@@ -746,6 +766,12 @@ function getEffectiveHours(
       : sched?.closeMin ?? getParkCloseMin(parkId);
   const isEarlyClose = Boolean(!isSpecial && sched?.isEarlyClose && closeMin <= 19 * 60 + 30);
   return { openMin, closeMin, isExtended, isSpecial, isEarlyClose };
+}
+
+function addDaysIso(dateIso: string, offset: number): string {
+  const [y, m, d] = dateIso.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + offset);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
 export async function optimizeBestParksForTrip(
@@ -770,20 +796,57 @@ export async function optimizeBestParksForTrip(
   }
   const tripDowsSet = new Set(dayDows);
 
-  // Fetch schedules for every park & date in parallel
+  // Fetch schedules for every park & trip date (+ day before Day 1 to detect rebound crowds) and live 16-day weather in parallel
   const schedulesByDay: Record<number, Partial<Record<ParkId, DayParkSchedule>>> = {};
-  await Promise.all(
-    dayDates.map(async (dateIso, idx) => {
+  const weatherByDay: Record<number, DayWeatherForecast | null> = {};
+  const prevDayBeforeTripIso = addDaysIso(dayDates[0], -1);
+  let prevDayBeforeTripScheds: Partial<Record<ParkId, DayParkSchedule>> = {};
+
+  await Promise.all([
+    ...dayDates.map(async (dateIso, idx) => {
+      const [parkEntries, weather] = await Promise.all([
+        Promise.all(
+          resortParks.map(async (pId) => [pId, await fetchParkScheduleForDate(pId, dateIso)] as const)
+        ),
+        fetchParkWeather(resort, dateIso),
+      ]);
+      const dayMap: Partial<Record<ParkId, DayParkSchedule>> = {};
+      parkEntries.forEach(([pId, sched]) => {
+        if (sched) dayMap[pId] = sched;
+      });
+      schedulesByDay[idx] = dayMap;
+      weatherByDay[idx] = weather;
+    }),
+    (async () => {
       const entries = await Promise.all(
-        resortParks.map(async (pId) => [pId, await fetchParkScheduleForDate(pId, dateIso)] as const)
+        resortParks.map(
+          async (pId) => [pId, await fetchParkScheduleForDate(pId, prevDayBeforeTripIso)] as const
+        )
       );
       const dayMap: Partial<Record<ParkId, DayParkSchedule>> = {};
       entries.forEach(([pId, sched]) => {
         if (sched) dayMap[pId] = sched;
       });
-      schedulesByDay[idx] = dayMap;
-    })
-  );
+      prevDayBeforeTripScheds = dayMap;
+    })(),
+  ]);
+
+  // Compute each park's official Disney LL Multi Pass price range across the trip (real Disney demand signal!)
+  const parkLlPriceRange: Partial<Record<ParkId, { min: number; max: number }>> = {};
+  for (const pId of resortParks) {
+    const prices = Object.values(schedulesByDay)
+      .map((m) => m[pId]?.llMultiPassPrice)
+      .filter((v): v is number => typeof v === 'number' && v > 0);
+    if (prices.length >= 2) {
+      parkLlPriceRange[pId] = { min: Math.min(...prices), max: Math.max(...prices) };
+    }
+  }
+
+  // Check if trip has mixed rainy/dry weather within 16-day forecast
+  const tripRainProbs = Object.values(weatherByDay)
+    .filter((w): w is DayWeatherForecast => Boolean(w))
+    .map((w) => w.maxPrecipProb);
+  const tripHasRainyDay = tripRainProbs.some((p) => p >= 45);
 
   interface DayOption {
     primaryParkId: ParkId;
@@ -805,6 +868,9 @@ export async function optimizeBestParksForTrip(
     const isHopDay = Boolean(dayCfg?.parkHop && resortParks.length > 1);
     const hasSpecial = Boolean(dayCfg?.hasSpecialEventTicket);
     const dayScheds = schedulesByDay[idx] ?? {};
+    const prevScheds = idx === 0 ? prevDayBeforeTripScheds : schedulesByDay[idx - 1] ?? {};
+    const dayWeather = weatherByDay[idx];
+    const skylinerDown = isSkylinerMaintenanceDate(dateIso);
 
     const earlyCloseOthers = (excludeIds: ParkId[]) =>
       resortParks
@@ -814,11 +880,14 @@ export async function optimizeBestParksForTrip(
             Boolean(dayScheds[id]?.isEarlyClose) &&
             (dayScheds[id]?.closeMin ?? 22 * 60) <= 19 * 60 + 30
         )
-        .map((id) => ({
-          name: PARKS.find((p) => p.id === id)!.shortName,
-          closeMin: dayScheds[id]!.closeMin,
-          eventLabel: dayScheds[id]?.specialEvent?.label ?? null,
-        }));
+        .map((id) => {
+          const evImpact = getDateSpecificImpact(resort, id, dateIso, dow, false);
+          return {
+            name: PARKS.find((p) => p.id === id)!.shortName,
+            closeMin: dayScheds[id]!.closeMin,
+            eventLabel: dayScheds[id]?.specialEvent?.label ?? evImpact.earlyCloseCause ?? null,
+          };
+        });
 
     const dayOpts: DayOption[] = [];
 
@@ -827,7 +896,10 @@ export async function optimizeBestParksForTrip(
         const sched = dayScheds[pId];
         const hrs = getEffectiveHours(pId, sched, hasExtended, hasSpecial);
         const crowd = getDayOfWeekCrowdInfo(pId, dow, tripDowsSet, idx);
-        const seasonal = getSeasonalParkContext(resort, pId, dateIso, dow, false, idx);
+        const dateEvent = getDateSpecificImpact(resort, pId, dateIso, dow, false);
+        const prevEarlyClose = Boolean(prevScheds[pId]?.isEarlyClose);
+        const prevCloseMin = prevScheds[pId]?.closeMin;
+
         const otherMaxDelta = Math.max(
           ...resortParks
             .filter((id) => id !== pId)
@@ -835,11 +907,12 @@ export async function optimizeBestParksForTrip(
         );
         const isLightestCrowdPark = crowd.delta > otherMaxDelta;
         const transit = getHotelTransitEstimate(hotel, pId);
-        let score = crowd.delta + seasonal.delta;
+        let score = crowd.delta + dateEvent.delta;
         const notes: string[] = [];
 
         const windowLabel = `${sched ? 'Official hours' : 'Typical hours'} (${dowLabel}): ${formatMinutes(hrs.openMin)}–${formatMinutes(hrs.closeMin)}`;
 
+        // 1. Official Disney calendar perks / early closes / post-early-close rebound
         if (hrs.isSpecial && sched?.specialEvent) {
           score += 85;
           notes.push(
@@ -847,16 +920,23 @@ export async function optimizeBestParksForTrip(
           );
         } else if (hrs.isExtended && sched?.extendedEvening) {
           score += 65;
-          notes.push(
-            `Official Disney calendar includes Extended Evening Hours until ${formatMinutes(hrs.closeMin)} (+2 extra low-wait hours for Deluxe Resort guests)`
-          );
+          if (prevEarlyClose && prevCloseMin) {
+            notes.push(
+              `Although ${PARKS.find((p) => p.id === pId)!.shortName} sees daytime rebound crowds after the prior day’s ${formatMinutes(prevCloseMin)} early close, Deluxe Extended Evening Hours until ${formatMinutes(hrs.closeMin)} give you 2 low-wait bonus hours`
+            );
+          } else {
+            notes.push(
+              `Official Disney calendar includes Extended Evening Hours until ${formatMinutes(hrs.closeMin)} (+2 extra low-wait hours for Deluxe Resort guests)`
+            );
+          }
+        } else if (prevEarlyClose && prevCloseMin) {
+          score -= 16;
         }
 
         if (hrs.isEarlyClose) {
           score -= 48;
-          const eventNote = sched?.specialEvent?.label
-            ? ` for ${sched.specialEvent.label}`
-            : '';
+          const cause = sched?.specialEvent?.label ?? dateEvent.earlyCloseCause;
+          const eventNote = cause ? ` for ${cause}` : '';
           notes.push(
             `Closes early to regular day guests at ${formatMinutes(hrs.closeMin)}${eventNote}`
           );
@@ -875,6 +955,54 @@ export async function optimizeBestParksForTrip(
           }
         }
 
+        // 2. Official Disney Dynamic LL Multi Pass Price Signal (when Disney varies price across trip days)
+        const llPrice = sched?.llMultiPassPrice;
+        const range = parkLlPriceRange[pId];
+        if (llPrice && range && range.max > range.min) {
+          if (llPrice === range.min) {
+            score += 10;
+            notes.push(
+              `Disney’s official Lightning Lane Multi Pass price drops to $${llPrice} here (vs $${range.max} on busier trip days), signaling lower expected demand`
+            );
+          } else if (llPrice === range.max && !hrs.isExtended) {
+            score -= 8;
+          }
+        }
+
+        // 3. Live 16-Day Weather Forecast Differentiation
+        if (dayWeather) {
+          if (dayWeather.maxPrecipProb >= 45) {
+            if (pId === 'epcot' || pId === 'hs') {
+              score += 10;
+              notes.push(
+                `Forecast shows a ${dayWeather.maxPrecipProb}% chance of rain — high indoor attraction coverage handles wet weather better than outdoor parks`
+              );
+            } else if (pId === 'ak') {
+              score -= 12;
+            }
+          } else if (dayWeather.highTempF >= 90) {
+            if (pId === 'epcot' || pId === 'hs') {
+              score += 6;
+              notes.push(
+                `Forecast high of ${dayWeather.highTempF}°F favors mostly indoor A/C rides and pavilions`
+              );
+            } else if (pId === 'ak') {
+              score -= 8;
+            }
+          } else if (tripHasRainyDay && pId === 'ak' && dayWeather.maxPrecipProb <= 20) {
+            score += 9;
+            notes.push(
+              `Drier forecast (${dayWeather.maxPrecipProb}% rain chance, ${dayWeather.highTempF}°F high) makes this the best trip day for Animal Kingdom’s outdoor trails`
+            );
+          }
+        }
+
+        // 4. Verified Date-Specific Event / Festival Impact
+        if (dateEvent.note) {
+          notes.push(dateEvent.note);
+        }
+
+        // 5. Historical Weekday Crowd Advantage (trip-aware)
         if (crowd.pros) {
           notes.push(crowd.pros);
         } else if (crowd.cons && isLightestCrowdPark) {
@@ -885,15 +1013,19 @@ export async function optimizeBestParksForTrip(
           );
         }
 
-        if (seasonal.note && notes.length < 3) {
-          notes.push(seasonal.note);
+        // 6. Hotel Transit Convenience (skip Skyliner bonus during Skyliner maintenance)
+        const usesDownSkyliner =
+          skylinerDown && transit.mode.toLowerCase().includes('skyliner');
+        if (!usesDownSkyliner && transit.oneWayMin <= 16) {
+          score += 6;
+          if (notes.length < 3) {
+            notes.push(`Quick ${transit.oneWayMin}m ${transit.mode} ride from ${hotel?.name ?? 'your hotel'}`);
+          }
         }
 
-        if (transit.oneWayMin <= 16 && notes.length < 3) {
-          score += 6;
-          notes.push(`Quick ${transit.oneWayMin}m ${transit.mode} ride from ${hotel?.name ?? 'your hotel'}`);
-        } else if (transit.oneWayMin <= 16) {
-          score += 6;
+        if (notes.length === 0) {
+          const openHours = ((hrs.closeMin - hrs.openMin) / 60).toFixed(1).replace(/\.0$/, '');
+          notes.push(`Full ${openHours}-hour touring window while saving stronger days for your other parks`);
         }
 
         dayOpts.push({
@@ -913,28 +1045,36 @@ export async function optimizeBestParksForTrip(
           const endHrs = getEffectiveHours(endId, endSched, hasExtended, hasSpecial);
           const startCrowd = getDayOfWeekCrowdInfo(startId, dow, tripDowsSet, idx);
           const endCrowd = getDayOfWeekCrowdInfo(endId, dow, tripDowsSet, idx);
-          const startSeason = getSeasonalParkContext(resort, startId, dateIso, dow, true, idx);
-          const endSeason = getSeasonalParkContext(resort, endId, dateIso, dow, false, idx);
+          const startEvent = getDateSpecificImpact(resort, startId, dateIso, dow, true);
+          const endEvent = getDateSpecificImpact(resort, endId, dateIso, dow, false);
           const route = getParkHopRoute(startId, endId);
+
+          const usesSkylinerHop =
+            skylinerDown && route.recommended.mode.toLowerCase() === 'skyliner';
+          const effectiveTransitMode = usesSkylinerHop
+            ? 'FriendShip Boat / Walkway (Skyliner maintenance)'
+            : route.recommended.mode;
+          const effectiveTransitMin = usesSkylinerHop ? 25 : route.recommended.estMinutes;
 
           let score =
             Math.round(startCrowd.delta * 0.6 + endCrowd.delta * 0.6) +
-            Math.round(startSeason.delta * 0.6 + endSeason.delta * 0.6);
+            Math.round(startEvent.delta * 0.6 + endEvent.delta * 0.6);
           const startName = PARKS.find((p) => p.id === startId)!.shortName;
           const endName = PARKS.find((p) => p.id === endId)!.shortName;
           let morningNote = '';
           let eveningNote = '';
 
           // Morning advantages at start park
-          if (startHrs.isEarlyClose && startSched?.specialEvent?.label) {
+          const earlyCause = startSched?.specialEvent?.label ?? startEvent.earlyCloseCause;
+          if (startHrs.isEarlyClose && earlyCause) {
             score += 32;
             const partySrc =
               idx % 2 === 0
-                ? 'past party-day data indicates lighter morning lines'
-                : 'multi-year party-day trends show shorter morning waits';
-            morningNote = `Start at ${startName} (${formatMinutes(startHrs.openMin)} open) — ${partySrc} when ${startName} closes at ${formatMinutes(startHrs.closeMin)} for ${startSched.specialEvent.label} because non-party guests avoid it`;
+                ? 'past early-close data indicates much lighter morning lines'
+                : 'multi-year trends show shorter morning waits';
+            morningNote = `Start at ${startName} (${formatMinutes(startHrs.openMin)} open) — ${partySrc} when ${startName} closes at ${formatMinutes(startHrs.closeMin)} for ${earlyCause} because single-park guests skip it`;
           } else if (startHrs.isEarlyClose) {
-            score += 18;
+            score += 20;
             morningNote = `Start at ${startName} (${formatMinutes(startHrs.openMin)} open) — single-park guests often skip ${startName} on ${formatMinutes(startHrs.closeMin)} early-close days, keeping morning queues lighter before you hop`;
           } else if (startHrs.openMin <= 8 * 60) {
             score += 18;
@@ -946,25 +1086,30 @@ export async function optimizeBestParksForTrip(
           }
 
           // Transit speed bonus
-          if (route.recommended.estMinutes <= 18) {
+          if (effectiveTransitMin <= 18) {
             score += 14;
-          } else if (route.recommended.estMinutes <= 24) {
+          } else if (effectiveTransitMin <= 24) {
             score += 6;
           }
 
           // Evening advantages at destination park
           if (endHrs.isSpecial && endSched?.specialEvent) {
             score += 90;
-            eveningNote = `hop via ${route.recommended.estMinutes}m ${route.recommended.mode} to ${endName} for ${endSched.specialEvent.label} until ${formatMinutes(endHrs.closeMin)}`;
+            eveningNote = `hop via ${effectiveTransitMin}m ${effectiveTransitMode} to ${endName} for ${endSched.specialEvent.label} until ${formatMinutes(endHrs.closeMin)}`;
           } else if (endHrs.isEarlyClose) {
             score -= 85;
             eveningNote = `${endName} closes early to regular guests at ${formatMinutes(endHrs.closeMin)}`;
           } else if (endHrs.isExtended && endSched?.extendedEvening) {
             score += 72;
-            eveningNote = `hop via ${route.recommended.estMinutes}m ${route.recommended.mode} to ${endName} for Extended Evening Hours until ${formatMinutes(endHrs.closeMin)}`;
+            eveningNote = `hop via ${effectiveTransitMin}m ${effectiveTransitMode} to ${endName} for Extended Evening Hours until ${formatMinutes(endHrs.closeMin)}`;
           } else {
             score += Math.round((endHrs.closeMin - 19 * 60) / 15) * 3;
-            eveningNote = `hop via ${route.recommended.estMinutes}m ${route.recommended.mode} to ${endName} (open until ${formatMinutes(endHrs.closeMin)})`;
+            eveningNote = `hop via ${effectiveTransitMin}m ${effectiveTransitMode} to ${endName} (open until ${formatMinutes(endHrs.closeMin)})`;
+          }
+
+          // Weather bonus on rainy/hot Park Hop days
+          if (dayWeather && dayWeather.maxPrecipProb >= 45 && (endId === 'epcot' || endId === 'hs')) {
+            score += 8;
           }
 
           // Prefer starting at the earlier-closing park and ending at the later-closing park
@@ -972,13 +1117,14 @@ export async function optimizeBestParksForTrip(
             score -= 18;
           }
 
-          const seasonalNote = endId === 'epcot' ? endSeason.note : startSeason.note;
+          const extraDetail = endEvent.note ?? startEvent.note;
+          const suffix = extraDetail ? ` ${extraDetail}.` : '';
 
           dayOpts.push({
             primaryParkId: startId,
             hopParkIds: [endId],
             baseScore: score,
-            reason: `${dowLabel}: ${morningNote}, then ${eveningNote}. ${seasonalNote}.`,
+            reason: `${dowLabel}: ${morningNote}, then ${eveningNote}.${suffix}`,
           });
         }
       }

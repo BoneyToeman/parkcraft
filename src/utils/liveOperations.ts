@@ -699,6 +699,7 @@ function isSkylinerMaintenanceDate(dateIso: string): boolean {
 interface DateEventImpact {
   delta: number;
   note: string | null;
+  advisoryNote?: string;
   earlyCloseCause?: string;
 }
 
@@ -749,7 +750,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-01-06' && dateIso <= '2027-01-10') {
     if (parkId === 'epcot' || parkId === 'mk') {
-      return { delta: -14, note: null };
+      return {
+        delta: -14,
+        note: null,
+        advisoryNote: `Heads up: runDisney is hosting Walt Disney World Marathon Weekend Jan 6–10, which brings extra post-race crowds to ${chosenParkName}, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'ak') {
       return {
@@ -761,7 +766,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-01-15' && dateIso <= '2027-01-18') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -14, note: null };
+      return {
+        delta: -14,
+        note: null,
+        advisoryNote: `Heads up: ESPN Wide World of Sports is hosting the UCA College Cheer & Dance National Championship Jan 15–17, so expect extra groups at ${chosenParkName} after competitions wrap up, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'ak') {
       return {
@@ -773,7 +782,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-01-29' && dateIso <= '2027-01-31') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -14, note: null };
+      return {
+        delta: -14,
+        note: null,
+        advisoryNote: `Heads up: ESPN Wide World of Sports is hosting the DII National School Spirit Championships Jan 29–31, so expect extra groups at ${chosenParkName} after competitions wrap up, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'ak') {
       return {
@@ -785,7 +798,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-02-04' && dateIso <= '2027-02-07') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -14, note: null };
+      return {
+        delta: -16,
+        note: null,
+        advisoryNote: `Heads up: ESPN Wide World of Sports is hosting the UCA National High School Cheerleading Championship Feb 4–7, so expect heavier evening groups at ${chosenParkName}, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'ak') {
       return {
@@ -797,7 +814,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-02-25' && dateIso <= '2027-03-01') {
     if (parkId === 'epcot' || parkId === 'mk') {
-      return { delta: -14, note: null };
+      return {
+        delta: -14,
+        note: null,
+        advisoryNote: `Heads up: runDisney is hosting Disney Princess Half Marathon Weekend Feb 25–Mar 1, which brings extra post-race crowds to ${chosenParkName}, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'ak') {
       return {
@@ -809,7 +830,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-03-12' && dateIso <= '2027-03-14') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -14, note: null };
+      return {
+        delta: -14,
+        note: null,
+        advisoryNote: `Heads up: ESPN Wide World of Sports is hosting the UCA/UDA All Star National Championships Mar 12–14, so expect extra groups at ${chosenParkName} after competitions wrap up, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'ak') {
       return {
@@ -821,7 +846,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-04-08' && dateIso <= '2027-04-11') {
     if (parkId === 'epcot') {
-      return { delta: -12, note: null };
+      return {
+        delta: -12,
+        note: null,
+        advisoryNote: `Heads up: runDisney is hosting Springtime Surprise Weekend Apr 8–11, which brings extra post-race crowds to ${chosenParkName}, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'ak') {
       return {
@@ -833,7 +862,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-04-21' && dateIso <= '2027-04-26') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -16, note: null };
+      return {
+        delta: -18,
+        note: null,
+        advisoryNote: `Heads up: ESPN Wide World of Sports is hosting The Cheerleading Worlds Apr 21–26, which brings heavy cheer groups to ${chosenParkName} in the evening, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'epcot' || parkId === 'ak') {
       return {
@@ -845,7 +878,11 @@ function getDateSpecificImpact(
 
   if (dateIso >= '2027-04-29' && dateIso <= '2027-05-02') {
     if (parkId === 'hs' || parkId === 'mk') {
-      return { delta: -14, note: null };
+      return {
+        delta: -14,
+        note: null,
+        advisoryNote: `Heads up: ESPN Wide World of Sports is hosting The Summit Cheer Championship Apr 29–May 2, so expect extra groups at ${chosenParkName} after competitions wrap up, though it still offers the best overall fit for today`,
+      };
     }
     if (parkId === 'ak') {
       return {
@@ -1048,14 +1085,19 @@ export async function optimizeBestParksForTrip(
         const prevEarlyClose = Boolean(prevScheds[pId]?.isEarlyClose);
         const prevCloseMin = prevScheds[pId]?.closeMin;
 
+        const combinedCrowdDelta = crowd.delta + dateEvent.delta;
         const otherMaxDelta = Math.max(
           ...resortParks
             .filter((id) => id !== pId)
-            .map((id) => getDayOfWeekCrowdInfo(id, dow, dateIso, idx).delta)
+            .map((id) => {
+              const otherCrowd = getDayOfWeekCrowdInfo(id, dow, dateIso, idx);
+              const otherEvent = getDateSpecificImpact(resort, id, dateIso, dow, false);
+              return otherCrowd.delta + otherEvent.delta;
+            })
         );
-        const isLightestCrowdPark = crowd.delta > otherMaxDelta;
+        const isLightestCrowdPark = combinedCrowdDelta > otherMaxDelta;
         const transit = getHotelTransitEstimate(hotel, pId);
-        let score = crowd.delta + dateEvent.delta;
+        let score = combinedCrowdDelta;
         const notes: string[] = [];
 
         const windowLabel = `${sched ? 'Official hours' : 'Typical hours'} (${dowLabel}): ${formatMinutes(hrs.openMin)}–${formatMinutes(hrs.closeMin)}`;
@@ -1145,9 +1187,11 @@ export async function optimizeBestParksForTrip(
           }
         }
 
-        // 4. Verified Date-Specific Event / Festival Impact (ONLY when it explains why THIS park was chosen)
+        // 4. Verified Date-Specific Event / Festival Impact
         if (dateEvent.note && dateEvent.delta > 0) {
           notes.push(dateEvent.note);
+        } else if (dateEvent.advisoryNote) {
+          notes.push(dateEvent.advisoryNote);
         }
 
         // 5. Historical Season-Specific Weekday Crowd Advantage (trip-aware)
@@ -1270,7 +1314,9 @@ export async function optimizeBestParksForTrip(
               ? endEvent.note
               : startEvent.delta > 0 && startEvent.note
                 ? startEvent.note
-                : null;
+                : endEvent.advisoryNote
+                  ? endEvent.advisoryNote
+                  : startEvent.advisoryNote ?? null;
           const suffix = extraDetail ? ` ${extraDetail}.` : '';
 
           dayOpts.push({

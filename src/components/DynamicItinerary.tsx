@@ -66,7 +66,9 @@ import {
   type DayFullBreakdown,
   type LiveAttractionStatus,
   type OptimizedDayRecommendation,
+  type TripOptimizerPreferences,
 } from '../utils/liveOperations';
+import { PlanMyTripModal } from './PlanMyTripModal';
 import {
   formatDistanceToPark,
   getAppleMapsWalkingUrl,
@@ -275,6 +277,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     breakdown: DayFullBreakdown;
   }> | null>(null);
   const [showFullBreakdown, setShowFullBreakdown] = useState<boolean>(false);
+  const [showPlanTripModal, setShowPlanTripModal] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
 
   const initialGenerated = useMemo(() => {
@@ -1071,20 +1074,23 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     }
   };
 
-  const handleOptimizeBestParks = async () => {
+  const handleOptimizeBestParks = async (prefs: TripOptimizerPreferences) => {
     setOptimizingTrip(true);
     try {
-      const dayConfigs = Array.from({ length: cappedDays }, (_, idx) => {
+      const targetDays = Math.max(1, Math.min(10, prefs.parkDays));
+      if (targetDays !== cappedDays) {
+        onParkDaysChange(targetDays);
+      }
+
+      const dayConfigs = Array.from({ length: targetDays }, (_, idx) => {
         const saved = savedCalendar[idx];
-        const isDayHop =
-          idx === activeDayIndex ? parkHop : saved ? saved.parkHop : parkHop;
         const isSpecial =
           idx === activeDayIndex
             ? hasSpecialEventTicket
             : Boolean(saved?.hasSpecialEventTicket);
         return {
           dayIndex: idx,
-          parkHop: isDayHop,
+          parkHop: prefs.parkHop,
           hasSpecialEventTicket: isSpecial,
         };
       });
@@ -1092,12 +1098,20 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
       const recs: OptimizedDayRecommendation[] = await optimizeBestParksForTrip(
         resort,
         checkInDate,
-        cappedDays,
+        targetDays,
         hotelId,
         hotelByNight,
-        dayConfigs
+        dayConfigs,
+        prefs
       );
       const nextCal: Record<number, SavedDayPlan> = { ...savedCalendar };
+      const mappedPriority: PlanningPriority =
+        prefs.tripPriority === 'thrills'
+          ? 'rides'
+          : prefs.tripPriority === 'family'
+            ? 'walking'
+            : 'balanced';
+      const targetUseLL = Boolean(prefs.useLightningLane);
 
       recs.forEach((rec) => {
         const pId = rec.recommendedParkId;
@@ -1110,6 +1124,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         const dayHotel =
           HOTELS.find((h) => h.id === dayHotelId && h.resort === resort) ??
           HOTELS.find((h) => h.resort === resort);
+        const dayHasEarlyEntry = Boolean(dayHotel?.earlyEntry);
         const dayHasExtended = Boolean(dayHotel?.extendedEvening);
         const dayTransit = getHotelTransitEstimate(dayHotel, pId);
         const existing = nextCal[rec.dayIndex];
@@ -1128,7 +1143,23 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         const startSched = rec.schedulesByPark[pId];
         const openMin =
           startSched?.openMin ?? parseTimeToMin(PARKS.find((p) => p.id === pId)!.typicalOpen);
-        const nextArr = existing ? clampArrivalForPark(pId, existing.arrivalTimeMin) : openMin;
+
+        const durPref = prefs.dayDurationPrefs[rec.dayIndex] ?? 'rope_drop_to_close';
+        let nextArr = openMin;
+        let nextDep = closeMin;
+        if (durPref === 'rope_drop_to_close') {
+          nextArr = dayHasEarlyEntry ? Math.max(7 * 60, openMin - 30) : openMin;
+          nextDep = closeMin;
+        } else if (durPref === 'most_of_day') {
+          nextArr = openMin + 30;
+          nextDep = Math.max(nextArr + 360, closeMin - 90);
+        } else {
+          // 'few_hours' (~4 hours)
+          nextArr = openMin + 60;
+          nextDep = Math.min(closeMin, nextArr + 240);
+        }
+        nextArr = clampArrivalForPark(pId, nextArr);
+        nextDep = Math.max(nextArr + 120, Math.min(closeMin, nextDep));
 
         const curatedRides = isHop
           ? allDayParks.flatMap((id, idx) => DEFAULT_SELECTED[id].slice(0, idx === 0 ? 4 : 3))
@@ -1139,15 +1170,15 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           parkHop: isHop,
           hopParkIds: recHopIds,
           arrivalTimeMin: nextArr,
-          departureTimeMin: closeMin,
+          departureTimeMin: nextDep,
           hasSpecialEventTicket: dayHasSpecial,
           hasExtendedEvening: dayHasExtended,
           pace: initialPace,
-          useLightningLane: existing?.useLL ?? false,
+          useLightningLane: targetUseLL,
           selectedSinglePassIds: [],
           minChildHeight,
           riderSwitchMode,
-          planningPriority,
+          planningPriority: mappedPriority,
           middayBreakMin,
           hotelTransitMin: dayTransit.oneWayMin,
           hotelTransitMode: dayTransit.mode,
@@ -1164,13 +1195,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           parkHop: isHop,
           hopParkIds: recHopIds,
           arrivalTimeMin: nextArr,
-          departureTimeMin: closeMin,
+          departureTimeMin: nextDep,
           hasSpecialEventTicket: dayHasSpecial,
-          useLL: existing?.useLL ?? false,
+          useLL: targetUseLL,
           selectedSinglePassIds: [],
           minChildHeight,
           riderSwitchMode,
-          planningPriority,
+          planningPriority: mappedPriority,
           middayBreakMin,
           selectedRides: curatedRides,
           items: gen.items,
@@ -1185,7 +1216,11 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         // ignore storage errors
       }
 
-      const activeRec = recs[activeDayIndex] ?? recs[0];
+      const nextActiveIdx = activeDayIndex >= targetDays ? 0 : activeDayIndex;
+      if (nextActiveIdx !== activeDayIndex) {
+        setActiveDayIndex(nextActiveIdx);
+      }
+      const activeRec = recs[nextActiveIdx] ?? recs[0];
       if (activeRec) {
         const pId = activeRec.recommendedParkId;
         const plan = nextCal[activeRec.dayIndex];
@@ -1196,12 +1231,15 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         setArrivalTimeMin(plan.arrivalTimeMin);
         setDepartureTimeMin(plan.departureTimeMin ?? getParkCloseMin(pId));
         setHasSpecialEventTicket(Boolean(plan.hasSpecialEventTicket));
+        setUseLL(plan.useLL);
+        setPlanningPriority(plan.planningPriority ?? 'balanced');
         setSelectedSinglePassIds([]);
         setSelectedRides(plan.selectedRides);
         setItems(plan.items);
         setRemovedAttractions(plan.removedAttractions);
       }
 
+      setShowPlanTripModal(false);
       setShowFullBreakdown(false);
       setTripOptimizationNote(
         recs.map((r) => ({
@@ -1313,12 +1351,27 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               type="button"
               className="cta-secondary"
               disabled={optimizingTrip}
-              onClick={handleOptimizeBestParks}
+              onClick={() => setShowPlanTripModal(true)}
               style={{ padding: '5px 11px', fontSize: '0.78rem' }}
             >
               <Sparkles size={13} color="var(--brand-blue)" />
-              {optimizingTrip ? 'Scoring Live Hours…' : 'Best Park Per Day'}
+              {optimizingTrip ? 'Planning Your Trip…' : 'Plan my Trip'}
             </button>
+            {showPlanTripModal && (
+              <PlanMyTripModal
+                resort={resort}
+                checkInDate={checkInDate}
+                initialParkDays={cappedDays}
+                initialParkHop={parkHop}
+                initialUseLL={useLL}
+                hotelName={activeHotel?.name}
+                hasEarlyEntry={Boolean(activeHotel?.earlyEntry)}
+                hasExtendedEvening={Boolean(activeHotel?.extendedEvening)}
+                optimizing={optimizingTrip}
+                onClose={() => setShowPlanTripModal(false)}
+                onSubmit={handleOptimizeBestParks}
+              />
+            )}
 
             <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
               Trip Days (max 10):

@@ -304,6 +304,19 @@ export function getBookingMilestones(
   return milestones;
 }
 
+export type DayDurationPref = 'rope_drop_to_close' | 'most_of_day' | 'few_hours';
+
+export interface TripOptimizerPreferences {
+  parkDays: number;
+  parkHop: boolean;
+  includedParks: ParkId[];
+  daysPerPark?: Partial<Record<ParkId, number>>;
+  dayDurationPrefs: DayDurationPref[];
+  useLightningLane?: boolean;
+  tripPriority?: 'balanced' | 'thrills' | 'low_waits' | 'nighttime' | 'family';
+  okayWithEarlyClose?: boolean;
+}
+
 export interface OptimizeDayConfig {
   dayIndex: number;
   parkHop: boolean;
@@ -981,9 +994,34 @@ export async function optimizeBestParksForTrip(
   parkDays: number,
   defaultHotelId: string,
   hotelByNight?: Record<number, string>,
-  dayConfigs?: OptimizeDayConfig[]
+  dayConfigs?: OptimizeDayConfig[],
+  prefs?: TripOptimizerPreferences
 ): Promise<OptimizedDayRecommendation[]> {
-  const resortParks = PARKS.filter((p) => p.resort === resort).map((p) => p.id);
+  const allResortParks = PARKS.filter((p) => p.resort === resort).map((p) => p.id);
+  let resortParks =
+    prefs?.includedParks && prefs.includedParks.length > 0
+      ? allResortParks.filter((p) => prefs.includedParks.includes(p))
+      : allResortParks;
+  if (resortParks.length === 0) resortParks = allResortParks;
+
+  // Target days per park (only applies to 1-park-per-day mode when user specified counts)
+  const targetCounts: Partial<Record<ParkId, number>> = {};
+  let totalAllocatedDays = 0;
+  if (prefs?.daysPerPark && !prefs.parkHop) {
+    for (const pId of resortParks) {
+      const c = Math.max(0, Math.floor(prefs.daysPerPark[pId] ?? 0));
+      targetCounts[pId] = c;
+      totalAllocatedDays += c;
+    }
+    if (totalAllocatedDays === parkDays) {
+      const activeParks = resortParks.filter((p) => (targetCounts[p] ?? 0) > 0);
+      if (activeParks.length > 0) resortParks = activeParks;
+    }
+  }
+  const hasExplicitParkCounts = !prefs?.parkHop && totalAllocatedDays > 0;
+  const tripHasShortDay = Boolean(
+    prefs?.dayDurationPrefs?.some((d) => d === 'few_hours' || d === 'most_of_day')
+  );
   const [y, m, d] = checkInIso.split('-').map(Number);
 
   const dayDates: string[] = [];
@@ -1080,8 +1118,11 @@ export async function optimizeBestParksForTrip(
     const hotel = HOTELS.find((h) => h.id === hId) ?? HOTELS.find((h) => h.resort === resort);
     const hasExtended = Boolean(hotel?.extendedEvening);
     const dayCfg = dayConfigs?.find((c) => c.dayIndex === idx);
-    const isHopDay = Boolean(dayCfg?.parkHop && resortParks.length > 1);
+    const isHopDay = Boolean((prefs?.parkHop ?? dayCfg?.parkHop) && resortParks.length > 1);
     const hasSpecial = Boolean(dayCfg?.hasSpecialEventTicket);
+    const dayDurationPref: DayDurationPref = prefs?.dayDurationPrefs?.[idx] ?? 'rope_drop_to_close';
+    const okayWithEarlyClose = Boolean(prefs?.okayWithEarlyClose);
+    const tripPriority = prefs?.tripPriority ?? 'balanced';
     const dayScheds = schedulesByDay[idx] ?? {};
     const prevScheds = idx === 0 ? prevDayBeforeTripScheds : schedulesByDay[idx - 1] ?? {};
     const dayWeather = weatherByDay[idx];
@@ -1116,18 +1157,24 @@ export async function optimizeBestParksForTrip(
         const prevCloseMin = prevScheds[pId]?.closeMin;
 
         const combinedCrowdDelta = crowd.delta + dateEvent.delta;
-        const otherMaxDelta = Math.max(
-          ...resortParks
-            .filter((id) => id !== pId)
-            .map((id) => {
-              const otherCrowd = getDayOfWeekCrowdInfo(id, dow, dateIso, idx);
-              const otherEvent = getDateSpecificImpact(resort, id, dateIso, dow, false);
-              return otherCrowd.delta + otherEvent.delta;
-            })
-        );
+        const otherMaxDelta =
+          resortParks.length > 1
+            ? Math.max(
+                ...resortParks
+                  .filter((id) => id !== pId)
+                  .map((id) => {
+                    const otherCrowd = getDayOfWeekCrowdInfo(id, dow, dateIso, idx);
+                    const otherEvent = getDateSpecificImpact(resort, id, dateIso, dow, false);
+                    return otherCrowd.delta + otherEvent.delta;
+                  })
+              )
+            : -Infinity;
         const isLightestCrowdPark = combinedCrowdDelta > otherMaxDelta;
         const transit = getHotelTransitEstimate(hotel, pId);
-        let score = combinedCrowdDelta;
+        let score =
+          tripPriority === 'low_waits'
+            ? Math.round(combinedCrowdDelta * 1.35)
+            : combinedCrowdDelta;
         const noteEntries: NoteEntry[] = [];
         const negativeReasons: string[] = [];
 
@@ -1135,6 +1182,26 @@ export async function optimizeBestParksForTrip(
         const hoursRange = `${formatMinutes(hrs.openMin)}–${formatMinutes(hrs.closeMin)}`;
         const windowLabel = `${sched ? 'Official hours' : 'Typical hours'} (${dowLabel}): ${hoursRange}`;
         let earlyCloseMsg: string | null = null;
+
+        // 0. Daily Park Length Fit ("Rope drop to close", "Most of the day", "A few hours")
+        if (dayDurationPref === 'few_hours') {
+          if (pId === 'ak') {
+            score += 18;
+            noteEntries.push({
+              text: `Pairs naturally with your shorter "A few hours" schedule since Animal Kingdom is the most compact park to tour`,
+              impact: 'positive',
+              dedupeKey: 'duration-few-hours-ak',
+            });
+          } else if (pId === 'mk' && !hrs.isEarlyClose) {
+            score -= 6;
+          }
+        } else if (dayDurationPref === 'rope_drop_to_close') {
+          if ((pId === 'mk' || pId === 'epcot' || pId === 'hs') && !hrs.isEarlyClose && openHours >= 12) {
+            score += 10;
+          } else if (pId === 'ak' && tripHasShortDay) {
+            score -= 10;
+          }
+        }
 
         // 1. Official Disney calendar perks / early closes / post-early-close rebound
         if (hrs.isSpecial && sched?.specialEvent) {
@@ -1145,7 +1212,7 @@ export async function optimizeBestParksForTrip(
             dedupeKey: `special-${sched.specialEvent.label}`,
           });
         } else if (hrs.isExtended && sched?.extendedEvening) {
-          score += 65;
+          score += dayDurationPref === 'few_hours' ? 15 : 65;
           if (prevEarlyClose && prevCloseMin) {
             noteEntries.push({
               text: `Although ${PARKS.find((p) => p.id === pId)!.shortName} sees daytime rebound crowds after the prior day’s ${formatMinutes(prevCloseMin)} early close, Deluxe Extended Evening Hours until ${formatMinutes(hrs.closeMin)} give you 2 low-wait bonus hours`,
@@ -1167,19 +1234,38 @@ export async function optimizeBestParksForTrip(
         }
 
         if (hrs.isEarlyClose) {
-          score -= 48;
           const cause = sched?.specialEvent?.label ?? dateEvent.earlyCloseCause;
           const eventNote = cause ? ` for ${cause}` : '';
           earlyCloseMsg = `Closes early to regular day guests at ${formatMinutes(hrs.closeMin)}${eventNote}`;
-          noteEntries.push({
-            text: earlyCloseMsg,
-            impact: 'negative',
-          });
-          negativeReasons.push(earlyCloseMsg);
+          if (dayDurationPref === 'few_hours') {
+            score += 16;
+            noteEntries.push({
+              text: `Because you only plan to spend a few hours today, this ${formatMinutes(hrs.closeMin)} early-close day${eventNote} is a great fit with lighter daytime crowds`,
+              impact: 'positive',
+              dedupeKey: `early-close-short-day-${dateIso}`,
+            });
+          } else if (okayWithEarlyClose) {
+            score += 10;
+            noteEntries.push({
+              text: `Since you’re okay leaving early for lighter crowds, this ${formatMinutes(hrs.closeMin)} early-close day${eventNote} offers shorter daytime queues`,
+              impact: 'positive',
+              dedupeKey: `early-close-ok-${dateIso}`,
+            });
+          } else {
+            score -= tripPriority === 'nighttime' ? 62 : 48;
+            noteEntries.push({
+              text: earlyCloseMsg,
+              impact: 'negative',
+            });
+            negativeReasons.push(earlyCloseMsg);
+          }
         } else {
           score += Math.round(openHours * 2.5);
+          if (tripPriority === 'nighttime' && hrs.closeMin >= 21 * 60) {
+            score += 10;
+          }
           const avoided = earlyCloseOthers([pId]);
-          if (avoided.length > 0 && !hrs.isExtended) {
+          if (avoided.length > 0 && !hrs.isExtended && !okayWithEarlyClose && dayDurationPref !== 'few_hours') {
             score += 12;
             const reasonSuffix = avoided[0].eventLabel
               ? ` for ${avoided[0].eventLabel}`
@@ -1484,22 +1570,37 @@ export async function optimizeBestParksForTrip(
         let stepScore = opt.baseScore;
         const nextCounts = { ...node.counts };
 
-        const hasUnvisitedPark = resortParks.some((p) => (nextCounts[p] ?? 0) === 0);
-
-        for (const pId of visitedParks) {
+        // Enforce exact target counts per park when the user allocated all parkDays
+        if (hasExplicitParkCounts && opt.hopParkIds.length === 0) {
+          const pId = opt.primaryParkId;
           const prevCount = nextCounts[pId] ?? 0;
-          if (opt.hopParkIds.length === 0) {
-            // Standard 1-park day: strongly prefer visiting every park before repeating
-            stepScore -= prevCount * 70;
-            if (prevCount > 0 && hasUnvisitedPark) {
-              // Avoid repeating a park early while other parks still need their first visit
-              stepScore -= 25;
-            }
+          const target = targetCounts[pId] ?? 0;
+          if (totalAllocatedDays === parkDays && prevCount >= target) {
+            continue;
+          }
+          if (prevCount < target) {
+            stepScore += 95;
           } else {
-            // Park Hop day: encourage covering all parks while allowing great evening hubs
-            stepScore -= prevCount * 28;
+            stepScore -= (prevCount - target + 1) * 70;
           }
           nextCounts[pId] = prevCount + 1;
+        } else {
+          const hasUnvisitedPark = resortParks.some((p) => (nextCounts[p] ?? 0) === 0);
+          for (const pId of visitedParks) {
+            const prevCount = nextCounts[pId] ?? 0;
+            if (opt.hopParkIds.length === 0) {
+              // Standard 1-park day: strongly prefer visiting every park before repeating
+              stepScore -= prevCount * 70;
+              if (prevCount > 0 && hasUnvisitedPark) {
+                // Avoid repeating a park early while other parks still need their first visit
+                stepScore -= 25;
+              }
+            } else {
+              // Park Hop day: encourage covering all parks while allowing great evening hubs
+              stepScore -= prevCount * 28;
+            }
+            nextCounts[pId] = prevCount + 1;
+          }
         }
 
         if (node.lastPrimary === opt.primaryParkId && resortParks.length > 1) {
@@ -1515,15 +1616,26 @@ export async function optimizeBestParksForTrip(
       }
     }
     nextBeam.sort((a, b) => b.totalScore - a.totalScore);
-    beam = nextBeam.slice(0, 60);
+    beam = nextBeam.slice(0, 80);
   }
 
-  // Bonus at trip completion for covering all parks in the resort
+  // Bonus at trip completion for covering all parks (or meeting explicit daysPerPark targets)
   let bestPlan = beam[0];
   let bestFinalScore = -Infinity;
   for (const node of beam) {
-    const distinctCount = resortParks.filter((p) => (node.counts[p] ?? 0) > 0).length;
-    const finalScore = node.totalScore + distinctCount * 35;
+    let finalScore = node.totalScore;
+    if (hasExplicitParkCounts) {
+      for (const pId of resortParks) {
+        const target = targetCounts[pId] ?? 0;
+        const actual = node.counts[pId] ?? 0;
+        if (actual < target) {
+          finalScore -= (target - actual) * 400;
+        }
+      }
+    } else {
+      const distinctCount = resortParks.filter((p) => (node.counts[p] ?? 0) > 0).length;
+      finalScore += distinctCount * 35;
+    }
     if (finalScore > bestFinalScore) {
       bestFinalScore = finalScore;
       bestPlan = node;

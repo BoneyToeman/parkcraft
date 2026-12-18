@@ -1183,7 +1183,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             }}
           >
             <CalendarPlus size={15} />
-            Export .ics
+            Add to Calendar
           </button>
 
           <button
@@ -1842,6 +1842,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                         minChildHeight > 0 && !riderSwitchMode && ride.minHeightInches > minChildHeight;
                       const live = liveStatuses[ride.id];
                       const isDown = live?.status === 'DOWN' || live?.status === 'REFURBISHMENT';
+                      const srClosed = Boolean(
+                        isViewingToday && ride.singleRider && live?.singleRiderOpen === false
+                      );
                       return (
                         <button
                           key={ride.id}
@@ -1853,7 +1856,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           onClick={() => toggleRideChip(ride.id)}
                           title={
                             ride.singleRider
-                              ? 'Single Rider line available (cuts standby wait)'
+                              ? srClosed
+                                ? 'Single Rider Currently Unavailable'
+                                : 'Single Rider line available (cuts standby wait)'
                               : undefined
                           }
                         >
@@ -1867,11 +1872,15 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                                 borderRadius: 4,
                                 fontSize: '0.62rem',
                                 fontWeight: 700,
-                                background: isSelected ? 'rgba(255,255,255,0.22)' : '#e0f2fe',
-                                color: isSelected ? '#fff' : '#0369a1',
+                                background: srClosed
+                                  ? '#fee2e2'
+                                  : isSelected
+                                    ? 'rgba(255,255,255,0.22)'
+                                    : '#e0f2fe',
+                                color: srClosed ? '#b91c1c' : isSelected ? '#fff' : '#0369a1',
                               }}
                             >
-                              SR
+                              {srClosed ? 'SR Off' : 'SR'}
                             </span>
                           )}
                           {isDown ? (
@@ -2057,26 +2066,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 </div>
               </div>
             );
-          })() : (
-            <div
-              className="no-print"
-              style={{
-                marginBottom: 10,
-                padding: '7px 12px',
-                borderRadius: 10,
-                background: 'var(--bg-subtle)',
-                fontSize: '0.76rem',
-                color: 'var(--ink-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 7,
-              }}
-            >
-              <CloudSun size={14} />
-              Live weather &amp; indoor rain/heat schedule adaptation will appear automatically once{' '}
-              {activeDayIso} is within the 16-day forecast window.
-            </div>
-          )}
+          })() : null}
 
           {(() => {
             if (!parkHop || activeParks.length < 2 || !hasSpecialEventTicket) return null;
@@ -3004,11 +2994,22 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
               activeParks,
               usesSkyliner
             );
-            const showLlSheet = useLL || capacity.llRecommended;
-            const llSheets = showLlSheet
+            const showLlSheet = useLL;
+            const scheduledLlIds = new Set(
+              items
+                .filter(
+                  (it) =>
+                    it.kind === 'attraction' &&
+                    it.strategyTag === 'Lightning Lane' &&
+                    it.attractionId
+                )
+                .map((it) => it.attractionId!)
+            );
+            const scheduledLlObjs = ATTRACTIONS.filter((a) => scheduledLlIds.has(a.id));
+            const rawLlSheets = showLlSheet
               ? activeParks
                   .map((pId) => {
-                    const pRides = selectedObjs.filter((a) => a.parkId === pId);
+                    const pRides = scheduledLlObjs.filter((a) => a.parkId === pId);
                     const pInfo = PARKS.find((p) => p.id === pId);
                     return {
                       parkId: pId,
@@ -3018,6 +3019,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                   })
                   .filter((x) => x.sheet.tier1.length > 0 || x.sheet.tier2.length > 0)
               : [];
+            const llSheets = resort === 'wdw' ? rawLlSheets.slice(0, 1) : rawLlSheets;
 
             return (
               <>
@@ -3047,7 +3049,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                         display: 'inline-block',
                       }}
                     />
-                    <strong>Auto Live Wait &amp; Ride-Down Sync</strong>
+                    <strong>Live Wait Times</strong>
                     <span style={{ opacity: 0.85 }}>
                       {liveSyncTime
                         ? `Updated ${liveSyncTime} · ${liveMatched.length}/${selectedObjs.length} rides live`
@@ -3103,10 +3105,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     }}
                   >
                     <strong style={{ display: 'block', marginBottom: 6 }}>
-                      7:00 AM Lightning Lane Multi Pass Booking Priority
+                      Lightning Lane Booking Priority
                     </strong>
                     {llSheets.map(({ parkId, parkName, sheet }) => (
-                      <div key={parkId} style={{ marginBottom: 6 }}>
+                      <div key={parkId} style={{ marginBottom: 4 }}>
                         {llSheets.length > 1 && (
                           <span style={{ fontWeight: 700, marginRight: 6 }}>{parkName}:</span>
                         )}
@@ -3114,22 +3116,22 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           <span>
                             {sheet.tier1.length > 0 && (
                               <>
-                                <strong>Tier 1 (Pick 1 first):</strong>{' '}
-                                {sheet.tier1.map((r) => r.name).join(' → ')}
+                                <strong>Tier 1:</strong>{' '}
+                                {sheet.tier1.map((r) => r.name).join(', ')}
                                 {sheet.tier2.length > 0 ? ' · ' : ''}
                               </>
                             )}
                             {sheet.tier2.length > 0 && (
                               <>
-                                <strong>Tier 2 (Pick 2):</strong>{' '}
-                                {sheet.tier2.map((r) => r.name).join(' → ')}
+                                <strong>Tier 2:</strong>{' '}
+                                {sheet.tier2.map((r) => r.name).join(', ')}
                               </>
                             )}
                           </span>
                         ) : (
                           <span>
-                            <strong>Book in sellout order:</strong>{' '}
-                            {[...sheet.tier1, ...sheet.tier2].map((r) => r.name).join(' → ')}
+                            <strong>Select:</strong>{' '}
+                            {[...sheet.tier1, ...sheet.tier2].map((r) => r.name).join(', ')}
                           </span>
                         )}
                       </div>
@@ -3421,17 +3423,31 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           Live Wait
                         </span>
                       )}
-                      {item.singleRiderAvailable && !useLL && (
+                      {!useLL && item.singleRiderClosed ? (
                         <span
                           className="tag"
                           style={{
-                            background: '#e0f2fe',
-                            color: '#0369a1',
-                            border: '1px solid #bae6fd',
+                            background: '#fff7ed',
+                            color: '#c2410c',
+                            border: '1px solid #fed7aa',
                           }}
                         >
-                          Single Rider Available
+                          Single Rider Currently Unavailable
                         </span>
+                      ) : (
+                        item.singleRiderAvailable &&
+                        !useLL && (
+                          <span
+                            className="tag"
+                            style={{
+                              background: '#e0f2fe',
+                              color: '#0369a1',
+                              border: '1px solid #bae6fd',
+                            }}
+                          >
+                            Single Rider Available
+                          </span>
+                        )
                       )}
                       {item.riderSwitchPair && (
                         <span

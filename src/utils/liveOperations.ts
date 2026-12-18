@@ -12,6 +12,7 @@ export interface LiveAttractionStatus {
   attractionId: string;
   status: LiveOperatingStatus;
   standbyWaitMin: number | null;
+  singleRiderOpen: boolean | null;
   lastUpdatedIso: string;
   matchedName: string;
 }
@@ -42,6 +43,7 @@ interface RawLiveEntry {
   status?: LiveOperatingStatus;
   queue?: {
     STANDBY?: { waitTime?: number | null };
+    SINGLE_RIDER?: { waitTime?: number | null; state?: string } | null;
   };
   lastUpdated?: string;
 }
@@ -89,6 +91,18 @@ export async function fetchLiveParkData(
       }
 
       if (match && match.status) {
+        const srQueue = match.queue?.SINGLE_RIDER;
+        let singleRiderOpen: boolean | null = null;
+        if (attr.singleRider) {
+          if (match.status === 'DOWN' || match.status === 'REFURBISHMENT') {
+            singleRiderOpen = false;
+          } else if (match.status === 'OPERATING') {
+            const srClosedState =
+              srQueue?.state === 'CLOSED' || srQueue?.state === 'FINISHED';
+            singleRiderOpen = Boolean(srQueue && !srClosedState);
+          }
+        }
+
         result[attr.id] = {
           attractionId: attr.id,
           status: match.status,
@@ -96,6 +110,7 @@ export async function fetchLiveParkData(
             typeof match.queue?.STANDBY?.waitTime === 'number'
               ? match.queue.STANDBY.waitTime
               : null,
+          singleRiderOpen,
           lastUpdatedIso: match.lastUpdated ?? nowIso,
           matchedName: match.name ?? attr.name,
         };
@@ -394,24 +409,28 @@ export async function optimizeBestParksForTrip(
 }
 
 export function getMultiPassBookingCheatSheet(
-  selectedRides: Attraction[],
+  scheduledLlRides: Attraction[],
   parkId: ParkId
 ): { tier1: Attraction[]; tier2: Attraction[]; isTieredWdwPark: boolean } {
-  const mpRides = selectedRides
+  const mpRides = scheduledLlRides
     .filter((a) => a.parkId === parkId && a.llTier === 'multi')
     .sort((a, b) => (a.llPriorityRank ?? 99) - (b.llPriorityRank ?? 99));
 
   const isTieredWdwPark = parkId === 'mk' || parkId === 'epcot' || parkId === 'hs';
   if (isTieredWdwPark) {
+    const tier1 = mpRides.filter((r) => r.llTierGroup === 1).slice(0, 1);
+    const maxTier2 = tier1.length > 0 ? 2 : 3;
+    const tier2 = mpRides.filter((r) => r.llTierGroup !== 1).slice(0, maxTier2);
     return {
-      tier1: mpRides.filter((r) => r.llTierGroup === 1),
-      tier2: mpRides.filter((r) => r.llTierGroup !== 1),
+      tier1,
+      tier2,
       isTieredWdwPark: true,
     };
   }
+  const limit = parkId === 'ak' ? 3 : 1;
   return {
-    tier1: mpRides.slice(0, 3),
-    tier2: mpRides.slice(3),
+    tier1: mpRides.slice(0, limit),
+    tier2: [],
     isTieredWdwPark: false,
   };
 }

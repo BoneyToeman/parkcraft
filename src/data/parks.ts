@@ -383,6 +383,7 @@ export const ATTRACTIONS: Attraction[] = [
     llTier: 'multi',
     llTierGroup: 1,
     llPriorityRank: 2,
+    singleRider: true,
     ropeDropPriority: 2,
     standbyWaitMin: 65,
     llWaitMin: 12,

@@ -33,6 +33,7 @@ export interface ItineraryItem {
   isLiveWait?: boolean;
   liveDown?: boolean;
   singleRiderAvailable?: boolean;
+  singleRiderClosed?: boolean;
   riderSwitchPair?: string;
 }
 
@@ -230,7 +231,13 @@ function getEffectiveWaitMin(
   planningPriority: PlanningPriority = 'balanced'
 ): { waitMin: number; isLive: boolean; isDown: boolean } {
   const isDown = liveStatus?.status === 'DOWN' || liveStatus?.status === 'REFURBISHMENT';
-  if (!isRopeDrop && !useLL && planningPriority === 'savings' && ride.singleRider) {
+  if (
+    !isRopeDrop &&
+    !useLL &&
+    planningPriority === 'savings' &&
+    ride.singleRider &&
+    liveStatus?.singleRiderOpen !== false
+  ) {
     return {
       waitMin: Math.min(20, Math.max(8, Math.round(ride.standbyWaitMin * 0.25))),
       isLive: false,
@@ -259,7 +266,7 @@ function getEffectiveWaitMin(
 /**
  * Smart ride selection combining time-of-day waits, weather, park location, planning priority, and live park status:
  * - Minimizes zig-zagging across the park (+16m penalty for far lands, +6m adjacent, 0m same land; 2x in 'walking' mode)
- * - Automatically defers attractions currently marked DOWN/REFURBISHMENT so guests do open rides first
+ * - Automatically defers attractions currently marked DOWN/REFURBISHMENT so open rides are tackled first
  */
 function pickBestNextRide(
   remaining: Attraction[],
@@ -298,7 +305,12 @@ function pickBestNextRide(
       score += ride.indoor ? -25 : 25;
     }
 
-    if (planningPriority === 'savings' && !useLL && ride.singleRider) {
+    if (
+      planningPriority === 'savings' &&
+      !useLL &&
+      ride.singleRider &&
+      live?.singleRiderOpen !== false
+    ) {
       score -= 14;
     }
 
@@ -781,6 +793,8 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         ? findKidFriendlyPair(ride, config.minChildHeight)
         : undefined;
 
+      const singleRiderClosed = Boolean(ride.singleRider && live?.singleRiderOpen === false);
+
       rawItems.push({
         uid: `ride-${ride.id}-${parkIdx}-${rideIdx}`,
         kind: 'attraction',
@@ -798,7 +812,8 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
         done: false,
         isLiveWait: waitEval.isLive,
         liveDown: waitEval.isDown,
-        singleRiderAvailable: Boolean(ride.singleRider),
+        singleRiderAvailable: Boolean(ride.singleRider && !singleRiderClosed),
+        singleRiderClosed,
         riderSwitchPair,
       });
 
@@ -911,6 +926,20 @@ export function generateItinerary(config: ItineraryConfig): GeneratedItinerary {
   };
 }
 
+function stripSingleRiderVerbiage(tip: string): string {
+  const cleaned = tip
+    .replace(/\s*with(?:\s+fast)?\s+Single\s+Rider\b/gi, '')
+    .split(/[.;]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !/single\s+rider/i.test(part))
+    .join('; ');
+  if (!cleaned) {
+    return 'Use the standard standby queue for this attraction.';
+  }
+  const formatted = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  return /[.!?]$/.test(formatted) ? formatted : `${formatted}.`;
+}
+
 function getContextualRideNote(
   ride: Attraction,
   scheduledMin: number,
@@ -918,13 +947,14 @@ function getContextualRideNote(
   isRopeDrop: boolean,
   isDown?: boolean,
   riderSwitchPair?: string,
-  planningPriority: PlanningPriority = 'balanced'
+  planningPriority: PlanningPriority = 'balanced',
+  singleRiderClosed: boolean = false
 ): string {
   const parts: string[] = [];
   if (isDown) {
     parts.push('⚠️ Temporarily DOWN live — pushed later while you hit open rides nearby.');
   }
-  parts.push(ride.tip);
+  parts.push(singleRiderClosed ? stripSingleRiderVerbiage(ride.tip) : ride.tip);
   if (riderSwitchPair) {
     parts.push(`Rider Switch Pairing: younger guests can ride ${riderSwitchPair} nearby while older riders go.`);
   }
@@ -932,7 +962,7 @@ function getContextualRideNote(
     parts.push(ride.llTip);
   } else if (isRopeDrop) {
     parts.push('Scheduled at rope drop to beat peak waits.');
-  } else if (!useLL && ride.singleRider && planningPriority === 'savings') {
+  } else if (!useLL && ride.singleRider && !singleRiderClosed && planningPriority === 'savings') {
     parts.push('Estimated using Single Rider line to maximize savings without Lightning Lane.');
   } else if (!useLL && scheduledMin >= 19 * 60) {
     parts.push('Evening slot takes advantage of lighter late-day standby crowds.');
@@ -966,6 +996,8 @@ export function recalculateTimeline(
     let updatedNote = item.note;
     let updatedLiveWait = item.isLiveWait;
     let updatedLiveDown = item.liveDown;
+    let updatedSrAvailable = item.singleRiderAvailable;
+    let updatedSrClosed = item.singleRiderClosed;
 
     // Dynamically recompute wait time & contextual note for the item's clock time!
     if (item.kind === 'attraction' && item.attractionId) {
@@ -977,6 +1009,9 @@ export function recalculateTimeline(
           ((ride.llTier === 'multi' && useLL) ||
             (ride.llTier === 'single' && (singlePassSet.has(ride.id) || item.strategyTag === 'Single Pass')));
         const live = liveStatuses?.[ride.id];
+        const srClosed = Boolean(ride.singleRider && live?.singleRiderOpen === false);
+        updatedSrAvailable = Boolean(ride.singleRider && !srClosed);
+        updatedSrClosed = srClosed;
         const waitEval = getEffectiveWaitMin(
           ride,
           computedStartMin,
@@ -995,7 +1030,8 @@ export function recalculateTimeline(
           isRopeDrop,
           waitEval.isDown,
           item.riderSwitchPair,
-          planningPriority
+          planningPriority,
+          srClosed
         );
       }
     }
@@ -1007,6 +1043,8 @@ export function recalculateTimeline(
       note: updatedNote,
       isLiveWait: updatedLiveWait,
       liveDown: updatedLiveDown,
+      singleRiderAvailable: updatedSrAvailable,
+      singleRiderClosed: updatedSrClosed,
       computedStartMin,
     };
   });

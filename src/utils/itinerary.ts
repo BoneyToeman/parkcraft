@@ -1003,7 +1003,10 @@ export function recalculateTimeline(
     if (item.kind === 'attraction' && item.attractionId) {
       const ride = ATTRACTIONS.find((a) => a.id === item.attractionId);
       if (ride) {
-        const isRopeDrop = item.strategyTag === 'Rope Drop' && delayMinutes === 0 && computedStartMin <= 9 * 60 + 15;
+        const isRopeDrop =
+          item.strategyTag === 'Rope Drop' &&
+          delayMinutes === 0 &&
+          computedStartMin <= startMinute + 15;
         const rideUsesLL =
           !isRopeDrop &&
           ((ride.llTier === 'multi' && useLL) ||

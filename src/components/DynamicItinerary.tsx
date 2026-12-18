@@ -129,7 +129,8 @@ const DEFAULT_SELECTED: Record<ParkId, string[]> = {
 function getArrivalOptions(
   parkId: ParkId,
   schedule?: DayParkSchedule,
-  hasSpecialEventTicket?: boolean
+  hasSpecialEventTicket?: boolean,
+  hasEarlyEntry: boolean = true
 ): Array<{ min: number; label: string }> {
   const parkInfo = PARKS.find((p) => p.id === parkId)!;
   const openMin = schedule?.openMin ?? parseTimeToMin(parkInfo.typicalOpen);
@@ -140,10 +141,11 @@ function getArrivalOptions(
       : schedule?.closeMin ?? getParkCloseMin(parkId);
   const latestArrivalMin = effectiveClose - 120;
 
-  const hasWdwEarlyEntry =
+  const isWdwPark =
     parkId === 'mk' || parkId === 'epcot' || parkId === 'hs' || parkId === 'ak';
+  const showEarlyEntry = isWdwPark && hasEarlyEntry;
 
-  const opts: Array<{ min: number; label: string }> = hasWdwEarlyEntry
+  const opts: Array<{ min: number; label: string }> = showEarlyEntry
     ? [
         { min: earlyMin, label: `${formatMinutes(earlyMin)} (Early Entry — 30m prior)` },
         { min: openMin, label: `${formatMinutes(openMin)} (Standard Open)` },
@@ -176,10 +178,27 @@ function getDepartureOptions(
   return opts;
 }
 
+function snapToNearestOption(
+  opts: Array<{ min: number; label: string }>,
+  targetMin: number
+): number {
+  if (opts.length === 0) return targetMin;
+  let best = opts[0].min;
+  let bestDiff = Math.abs(best - targetMin);
+  for (const o of opts) {
+    const diff = Math.abs(o.min - targetMin);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = o.min;
+    }
+  }
+  return best;
+}
+
 function getDayDateIso(checkInIso: string, dayOffset: number): string {
   const [y, m, d] = checkInIso.split('-').map(Number);
   const dt = new Date(y, (m || 1) - 1, (d || 1) + dayOffset);
-  return dt.toISOString().slice(0, 10);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
 function getDayDateLabel(checkInIso: string, dayOffset: number): string {
@@ -696,6 +715,17 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parkCloseMin]);
 
+  const hasEarlyEntry = Boolean(activeHotel?.earlyEntry);
+  useEffect(() => {
+    const opts = getArrivalOptions(parkId, parkSchedules[parkId], hasSpecialEventTicket, hasEarlyEntry);
+    if (opts.length > 0 && arrivalTimeMin < opts[0].min) {
+      const snapped = opts[0].min;
+      setArrivalTimeMin(snapped);
+      rebuildPlan({ arrivalTimeMin: snapped, skipChangeCount: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasEarlyEntry, parkId]);
+
   const capacity = useMemo(
     () =>
       analyzeDayCapacity({
@@ -813,10 +843,20 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     rebuildPlan({ selectedSinglePassIds: next });
   };
 
-  const clampArrivalForPark = (p: ParkId, currentArr: number): number => {
-    const opts = getArrivalOptions(p, parkSchedules[p], hasSpecialEventTicket);
+  const clampArrivalForPark = (
+    p: ParkId,
+    currentArr: number,
+    scheduleOverride?: DayParkSchedule,
+    earlyEntryOverride?: boolean
+  ): number => {
+    const opts = getArrivalOptions(
+      p,
+      scheduleOverride ?? parkSchedules[p],
+      hasSpecialEventTicket,
+      earlyEntryOverride ?? Boolean(activeHotel?.earlyEntry)
+    );
     if (opts.some((o) => o.min === currentArr)) return currentArr;
-    return opts[0].min; // snap to earliest valid park open / Early Entry
+    return snapToNearestOption(opts, currentArr);
   };
 
   const handleResortChange = (r: ResortId) => {
@@ -1104,7 +1144,13 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
         dayConfigs,
         prefs
       );
-      const nextCal: Record<number, SavedDayPlan> = { ...savedCalendar };
+      const nextCal: Record<number, SavedDayPlan> = {};
+      Object.entries(savedCalendar).forEach(([k, v]) => {
+        const idxNum = Number(k);
+        if (!Number.isNaN(idxNum) && idxNum >= 0 && idxNum < targetDays) {
+          nextCal[idxNum] = v;
+        }
+      });
       const mappedPriority: PlanningPriority =
         prefs.tripPriority === 'thrills'
           ? 'rides'
@@ -1158,8 +1204,9 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
           nextArr = openMin + 60;
           nextDep = Math.min(closeMin, nextArr + 240);
         }
-        nextArr = clampArrivalForPark(pId, nextArr);
-        nextDep = Math.max(nextArr + 120, Math.min(closeMin, nextDep));
+        nextArr = clampArrivalForPark(pId, nextArr, startSched, dayHasEarlyEntry);
+        const depOpts = getDepartureOptions(closeMin, nextArr);
+        nextDep = snapToNearestOption(depOpts, Math.max(nextArr + 120, Math.min(closeMin, nextDep)));
 
         const curatedRides = isHop
           ? allDayParks.flatMap((id, idx) => DEFAULT_SELECTED[id].slice(0, idx === 0 ? 4 : 3))
@@ -1612,61 +1659,63 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       </div>
 
                       {/* Other Parks Not Chosen */}
-                      <div
-                        style={{
-                          padding: '7px 9px',
-                          borderRadius: 7,
-                          background: '#f8fafc',
-                          border: '1px solid #e2e8f0',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 6,
-                        }}
-                      >
+                      {row.breakdown.notChosen.length > 0 && (
                         <div
                           style={{
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            color: '#475569',
+                            padding: '7px 9px',
+                            borderRadius: 7,
+                            background: '#f8fafc',
+                            border: '1px solid #e2e8f0',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
                           }}
                         >
-                          Why the other parks were not chosen:
-                        </div>
-                        {row.breakdown.notChosen.map((alt) => (
-                          <div key={`alt-${row.dayLabel}-${alt.label}`} style={{ fontSize: '0.74rem' }}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 6,
-                              }}
-                            >
-                              <strong style={{ color: 'var(--brand-navy)' }}>{alt.label}</strong>
-                              <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                                {alt.hoursLabel}
-                              </span>
-                            </div>
-                            <ul
-                              style={{
-                                margin: '2px 0 0 0',
-                                paddingLeft: 16,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 1,
-                                color: '#475569',
-                                lineHeight: 1.36,
-                              }}
-                            >
-                              {alt.reasons.map((altReason, aIdx) => (
-                                <li key={`alt-${row.dayLabel}-${alt.label}-${aIdx}`}>
-                                  {altReason}
-                                </li>
-                              ))}
-                            </ul>
+                          <div
+                            style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              color: '#475569',
+                            }}
+                          >
+                            Why the other parks were not chosen:
                           </div>
-                        ))}
-                      </div>
+                          {row.breakdown.notChosen.map((alt) => (
+                            <div key={`alt-${row.dayLabel}-${alt.label}`} style={{ fontSize: '0.74rem' }}>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                }}
+                              >
+                                <strong style={{ color: 'var(--brand-navy)' }}>{alt.label}</strong>
+                                <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                                  {alt.hoursLabel}
+                                </span>
+                              </div>
+                              <ul
+                                style={{
+                                  margin: '2px 0 0 0',
+                                  paddingLeft: 16,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 1,
+                                  color: '#475569',
+                                  lineHeight: 1.36,
+                                }}
+                              >
+                                {alt.reasons.map((altReason, aIdx) => (
+                                  <li key={`alt-${row.dayLabel}-${alt.label}-${aIdx}`}>
+                                    {altReason}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1906,7 +1955,12 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 rebuildPlan({ arrivalTimeMin: nextArr, departureTimeMin: clampedDep });
               }}
             >
-              {getArrivalOptions(parkId, parkSchedules[parkId], hasSpecialEventTicket).map((opt) => (
+              {getArrivalOptions(
+                parkId,
+                parkSchedules[parkId],
+                hasSpecialEventTicket,
+                Boolean(activeHotel?.earlyEntry)
+              ).map((opt) => (
                 <option key={opt.min} value={opt.min}>
                   {opt.label}
                 </option>

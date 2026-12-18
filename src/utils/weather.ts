@@ -67,22 +67,65 @@ function buildSummary(label: string, highTempF: number, maxPrecipProb: number): 
   return `${label}: ${rainNote}${heatNote}`;
 }
 
+interface OpenMeteoPayload {
+  hourly?: {
+    time?: string[];
+    temperature_2m?: number[];
+    precipitation_probability?: number[];
+    weathercode?: number[];
+  };
+  daily?: {
+    time?: string[];
+    sunset?: string[];
+  };
+}
+
+const WEATHER_TTL_MS = 15 * 60 * 1000;
+const weatherPayloadCache = new Map<ResortId, { fetchedAt: number; data: OpenMeteoPayload }>();
+const weatherInFlight = new Map<ResortId, Promise<OpenMeteoPayload | null>>();
+
+async function getResortWeatherPayload(resort: ResortId): Promise<OpenMeteoPayload | null> {
+  const cached = weatherPayloadCache.get(resort);
+  if (cached && Date.now() - cached.fetchedAt < WEATHER_TTL_MS) {
+    return cached.data;
+  }
+  const existing = weatherInFlight.get(resort);
+  if (existing) return existing;
+
+  const { lat, lon } = COORDS[resort];
+  const req = (async () => {
+    try {
+      const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,precipitation_probability,weathercode&daily=sunset&temperature_unit=fahrenheit&timezone=auto&forecast_days=16`;
+      const res = await fetch(forecastUrl);
+      if (!res.ok) return cached?.data ?? null;
+      const data = (await res.json()) as OpenMeteoPayload;
+      weatherPayloadCache.set(resort, { fetchedAt: Date.now(), data });
+      return data;
+    } catch {
+      return cached?.data ?? null;
+    } finally {
+      weatherInFlight.delete(resort);
+    }
+  })();
+
+  weatherInFlight.set(resort, req);
+  return req;
+}
+
 /**
- * Fetches live 16-day hourly forecast from Open-Meteo.
+ * Fetches live 16-day hourly forecast from Open-Meteo (cached per resort for 15 min).
  * Returns null if targetDateIso is outside the 16-day forecast window.
  */
 export async function fetchParkWeather(
   resort: ResortId,
   targetDateIso: string
 ): Promise<DayWeatherForecast | null> {
-  const { lat, lon, label, city } = COORDS[resort];
+  const { label, city } = COORDS[resort];
 
   try {
-    const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,precipitation_probability,weathercode&daily=sunset&temperature_unit=fahrenheit&timezone=auto&forecast_days=16`;
-    const res = await fetch(forecastUrl);
-    if (!res.ok) return null;
+    const data = await getResortWeatherPayload(resort);
+    if (!data) return null;
 
-    const data = await res.json();
     const times: string[] = data?.hourly?.time ?? [];
     const temps: number[] = data?.hourly?.temperature_2m ?? [];
     const precips: number[] = data?.hourly?.precipitation_probability ?? [];

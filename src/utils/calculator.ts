@@ -201,7 +201,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
 
   let hotelCostRaw = 0;
   let ticketMultiplierSum = 0;
-  let hasOnSiteHotelStay = false;
+  let onSiteNights = 0;
 
   for (let i = 0; i < nights; i++) {
     const cur = new Date(start);
@@ -218,7 +218,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     const nightHotel =
       HOTELS.find((h) => h.id === nightHotelId && h.resort === resort) ?? selectedHotel;
     if (nightHotel.tier !== 'Off-Site') {
-      hasOnSiteHotelStay = true;
+      onSiteNights++;
     }
 
     const seasonHotelMult = tier === 'peak' ? 1.28 : tier === 'value' ? 0.86 : 1.0;
@@ -229,6 +229,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     const weekendTicketMult = isWeekend ? 1.06 : 1.0;
     ticketMultiplierSum += seasonTicketMult * weekendTicketMult;
   }
+  const hasOnSiteHotelStay = onSiteNights > 0;
 
   const dominantTier: DateDemandTier =
     peakNights >= nights / 2
@@ -247,6 +248,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const avgHotelNightly = Math.round(hotelCost / nights);
 
   let savedCalendar: Record<number, {
+    resort?: ResortId;
     dateLabel?: string;
     primaryParkId: string;
     parkHop: boolean;
@@ -264,9 +266,16 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     // ignore storage errors
   }
 
+  const resortParkIdSet = new Set(PARKS.filter((p) => p.resort === resort).map((p) => p.id));
   const plannedKeys = Object.keys(savedCalendar)
     .map(Number)
-    .filter((k) => !Number.isNaN(k) && k >= 0 && k < Math.min(10, parkDays));
+    .filter((k) => {
+      if (Number.isNaN(k) || k < 0 || k >= Math.min(10, parkDays)) return false;
+      const dp = savedCalendar[k];
+      if (!dp) return false;
+      if (dp.resort && dp.resort !== resort) return false;
+      return resortParkIdSet.has(dp.primaryParkId as any);
+    });
 
   const parkHopDays: string[] = [];
   const specialEventDays: string[] = [];
@@ -330,13 +339,13 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const selectedTableService = selectedAll.filter((r) => r.category === 'table');
   const nonDdpRestaurants = selectedAll.filter((r) => !r.ddpIncluded);
 
-  const totalQuickVisits = selectedQuickService.reduce((sum, r) => sum + getCount(r.id), 0);
   const totalTableVisits = selectedTableService.reduce((sum, r) => sum + getCount(r.id), 0);
 
-  // Table Service out-of-pocket (~18% tax & gratuity)
+  // Table Service out-of-pocket (~6.5% FL/CA tax + 18% gratuity ≈ 1.245x; CRT includes gratuity so ~1.065x)
+  const tsCashMult = (r: RestaurantOption) => (r.id === 'wdw-crt' ? 1.065 : 1.245);
   const tableServiceCashCost = Math.round(
     selectedTableService.reduce(
-      (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * 1.18,
+      (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * tsCashMult(r),
       0
     )
   );
@@ -345,7 +354,17 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     selectedTableService
       .filter((r) => r.ddpIncluded)
       .reduce(
-        (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * 1.18,
+        (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * tsCashMult(r),
+        0
+      )
+  );
+
+  // Gratuity (~18%) is NOT included on the Disney Dining Plan at Table-Service restaurants (except Cinderella's Royal Table)
+  const ddpCoveredTsGratuityCost = Math.round(
+    selectedTableService
+      .filter((r) => r.ddpIncluded && r.id !== 'wdw-crt')
+      .reduce(
+        (sum, r) => sum + getCount(r.id) * (adults * r.adultPrice + kids * r.kidPrice) * 0.18,
         0
       )
   );
@@ -356,7 +375,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         sum +
         getCount(r.id) *
           (adults * r.adultPrice + kids * r.kidPrice) *
-          (r.category === 'table' ? 1.18 : 1.07),
+          (r.category === 'table' ? tsCashMult(r) : 1.07),
       0
     )
   );
@@ -378,12 +397,14 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const defaultLlRate = getDayLlMultiPassRate(resort, checkInDate, defaultParkForResort);
 
   const savedCalTyped = savedCalendar as Record<number, {
+    resort?: ResortId;
     dateLabel?: string;
     primaryParkId: string;
     parkHop: boolean;
     hopParkIds: string[];
     arrivalTimeMin: number;
     departureTimeMin?: number;
+    hasSpecialEventTicket?: boolean;
     useLL: boolean;
     selectedSinglePassIds?: string[];
     minChildHeight: number;
@@ -397,7 +418,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
   const llSingleDetails: string[] = [];
 
   if (plannedKeys.length > 0) {
-    for (let idx = 0; idx < Math.min(10, parkDays); idx++) {
+    for (const idx of plannedKeys) {
       const dayPlan = savedCalTyped[idx];
       if (!dayPlan) continue;
       const dayDateObj = new Date(start);
@@ -421,6 +442,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         hopParkIds: (dayPlan.hopParkIds ?? []) as any,
         arrivalTimeMin: dayPlan.arrivalTimeMin ?? 9 * 60,
         departureTimeMin: dayPlan.departureTimeMin,
+        hasSpecialEventTicket: dayPlan.hasSpecialEventTicket,
         pace,
         useLightningLane: dayPlan.useLL ?? false,
         selectedSinglePassIds: singleIds,
@@ -490,7 +512,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     llReason = `Your dates fall in a lower-crowd window. Save by arriving 30 min before opening on Standby Only.`;
   }
 
-  // Disney Dining Plans Comparison (WDW — 2026 vs 2027+ rules, requires on-site WDW Resort stay)
+  // Disney Dining Plans Comparison (WDW — 2026 vs 2027+ rules, applies only to on-site WDW Resort nights)
   const tripYear = start.getFullYear();
   const is2027OrLater = tripYear >= 2027;
   const kidsFreeEligible = resort === 'wdw' && tripYear === 2026 && hasOnSiteHotelStay;
@@ -501,8 +523,11 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     (sum, r) => sum + getCount(r.id) * r.ddpCredits,
     0
   );
-  const ddpQuickCreditsNeeded = totalQuickVisits;
-  const ddpCreditsIncluded = resort === 'wdw' && hasOnSiteHotelStay ? nights : 0;
+  const ddpQuickCreditsNeeded = selectedQuickService
+    .filter((r) => r.ddpIncluded)
+    .reduce((sum, r) => sum + getCount(r.id), 0);
+  const ddpNights = resort === 'wdw' ? onSiteNights : 0;
+  const ddpCreditsIncluded = ddpNights;
 
   let diningPlanCost = 0;
   let diningPlanTotalWithNonDdp = 0;
@@ -528,7 +553,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       ddpTableCreditsNeeded > 0
         ? ddpEligibleTsCashCost / ddpTableCreditsNeeded
         : 58 * totalGuests;
-    const avgQsMealCost = adults * 17.5 + kids * 11;
+    const avgQsMealCost = (adults * 17.5 + kids * 11) * 1.07;
 
     const totalSnacksPerPerson = foodDays * snacksPerDay;
 
@@ -549,17 +574,17 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         adultRate: is2027OrLater ? 62.78 : 60.47,
         kidRate: kidsFreeEligible ? 0 : 25.82,
         tableCredits: 0,
-        quickCredits: nights * 2,
-        snackCredits: nights,
+        quickCredits: ddpNights * 2,
+        snackCredits: ddpNights,
       },
       {
         id: 'standard',
         name: standardPlanName,
         adultRate: is2027OrLater ? 99.87 : 98.59,
         kidRate: kidsFreeEligible ? 0 : 31.94,
-        tableCredits: nights,
-        quickCredits: nights,
-        snackCredits: nights,
+        tableCredits: ddpNights,
+        quickCredits: ddpNights,
+        snackCredits: ddpNights,
       },
     ];
 
@@ -569,19 +594,26 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
         name: deluxePlanName,
         adultRate: 163.01,
         kidRate: 46.85,
-        tableCredits: nights * 2,
-        quickCredits: nights,
-        snackCredits: nights,
+        tableCredits: ddpNights * 2,
+        quickCredits: ddpNights,
+        snackCredits: ddpNights,
       });
     }
 
     tiers.forEach((tier) => {
-      const packageCost = Math.round(nights * (adults * tier.adultRate + kids * tier.kidRate));
+      const packageCost = Math.round(ddpNights * (adults * tier.adultRate + kids * tier.kidRate));
       const excessTsCredits = Math.max(0, ddpTableCreditsNeeded - tier.tableCredits);
       const excessQsCredits = Math.max(0, ddpQuickCreditsNeeded - tier.quickCredits);
       const excessSnacks = Math.max(0, totalSnacksPerPerson - tier.snackCredits);
+      // Proportion of DDP-eligible Table-Service meals covered by credits still incur ~18% out-of-pocket gratuity
+      const coveredTsRatio =
+        ddpTableCreditsNeeded > 0
+          ? Math.min(1, tier.tableCredits / ddpTableCreditsNeeded)
+          : 0;
+      const coveredTsTips = Math.round(ddpCoveredTsGratuityCost * coveredTsRatio);
       const extraCashCost = Math.round(
         nonDdpCashCost +
+          coveredTsTips +
           excessTsCredits * avgTsMealCost +
           excessQsCredits * avgQsMealCost +
           excessSnacks * totalGuests * 7.5
@@ -589,7 +621,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       const effectiveTotal = packageCost + extraCashCost;
       const fitsCredits =
         ddpTableCreditsNeeded <= tier.tableCredits &&
-        totalQuickVisits <= tier.quickCredits &&
+        ddpQuickCreditsNeeded <= tier.quickCredits &&
         totalSnacksPerPerson <= tier.snackCredits;
 
       diningPlanOptions.push({
@@ -611,7 +643,7 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
     diningPlanCost = standardPlan.packageCost;
     diningPlanTotalWithNonDdp = bestPlan.effectiveTotal;
 
-    const maxTableCredits = is2027OrLater ? nights * 2 : nights;
+    const maxTableCredits = is2027OrLater ? ddpNights * 2 : ddpNights;
     const maxTierName = is2027OrLater ? deluxePlanName : standardPlanName;
 
     // Build clear credit-exceeded warnings for Table Service, Quick Service, and Snacks
@@ -619,28 +651,28 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
 
     if (ddpTableCreditsNeeded > maxTableCredits) {
       overLimitIssues.push(
-        `Table-Service: ${ddpTableCreditsNeeded} credits selected exceeds the ${maxTierName} limit (${maxTableCredits} credits for ${nights} nights).`
+        `Table-Service: ${ddpTableCreditsNeeded} credits selected exceeds the ${maxTierName} limit (${maxTableCredits} credits for ${ddpNights} on-site night${ddpNights === 1 ? '' : 's'}).`
       );
     } else if (
       is2027OrLater &&
       deluxePlan &&
-      ddpTableCreditsNeeded > nights &&
+      ddpTableCreditsNeeded > ddpNights &&
       deluxePlan.effectiveTotal > foodCost
     ) {
       overLimitIssues.push(
-        `Table-Service: ${ddpTableCreditsNeeded} credits exceed the ${standardPlanName} (${nights} credits), and upgrading to ${deluxePlanName} costs more than paying out of pocket.`
+        `Table-Service: ${ddpTableCreditsNeeded} credits exceed the ${standardPlanName} (${ddpNights} credits), and upgrading to ${deluxePlanName} costs more than paying out of pocket.`
       );
     }
 
-    if (totalQuickVisits > bestPlan.quickCreditsIncluded) {
+    if (ddpQuickCreditsNeeded > bestPlan.quickCreditsIncluded) {
       overLimitIssues.push(
-        `Quick-Service: ${totalQuickVisits} visits selected exceeds the ${bestPlan.quickCreditsIncluded} Quick-Service credit(s) included on the ${bestPlan.name} (extra meals are paid out of pocket).`
+        `Quick-Service: ${ddpQuickCreditsNeeded} visits selected exceeds the ${bestPlan.quickCreditsIncluded} Quick-Service credit(s) included on the ${bestPlan.name} (extra meals are paid out of pocket).`
       );
     }
 
-    if (totalSnacksPerPerson > nights) {
+    if (totalSnacksPerPerson > ddpNights) {
       overLimitIssues.push(
-        `Snacks: ${totalSnacksPerPerson} snacks/person planned exceeds the ${nights} snack credit(s) included (1 per night; extra snacks are paid out of pocket).`
+        `Snacks: ${totalSnacksPerPerson} snacks/person planned exceeds the ${ddpNights} snack credit(s) included (1 per on-site night; extra snacks are paid out of pocket).`
       );
     }
 
@@ -648,11 +680,19 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       tooManyRestaurantsReason = overLimitIssues.join(' ');
     }
 
+    const splitStayNote =
+      onSiteNights < nights
+        ? ` Dining Plan covers only your ${onSiteNights} on-site night${onSiteNights === 1 ? '' : 's'} (off-site nights are excluded).`
+        : '';
     const kidsPolicyNote =
       kids > 0
         ? kidsFreeEligible
           ? ' (Kids 3–9 are free on 2026 Quick-Service & Disney Dining Plan packages with an eligible Disney Resort stay.)'
           : ' (Kids 3–9 pay the 2027+ child dining plan rate—the 2026 Kids Eat Free promo ended Dec 31, 2026.)'
+        : '';
+    const tipNote =
+      ddpTableCreditsNeeded > 0
+        ? ' Includes estimated 18% Table-Service gratuities, which are paid out of pocket even on Dining Plans.'
         : '';
     const diff = foodCost - bestPlan.effectiveTotal;
 
@@ -662,16 +702,16 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       recommendedDiningPackageCost = bestPlan.packageCost;
       recommendedDiningEffectiveTotal = bestPlan.effectiveTotal;
       diningPlanNote = `Purchase the ${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()} package${
-        bestPlan.extraCashCost > 0 ? ` + $${bestPlan.extraCashCost.toLocaleString()} out-of-pocket meals` : ''
-      }) to save ~$${diff.toLocaleString()} vs. paying all cash.${kidsPolicyNote}`;
+        bestPlan.extraCashCost > 0 ? ` + $${bestPlan.extraCashCost.toLocaleString()} out-of-pocket meals/tips` : ''
+      }) to save ~$${diff.toLocaleString()} vs. paying all cash.${tipNote}${splitStayNote}${kidsPolicyNote}`;
     } else if (diff >= -60) {
       diningPlanVerdict = 'Close Call';
       recommendedDiningName = bestPlan.name;
       recommendedDiningPackageCost = bestPlan.packageCost;
       recommendedDiningEffectiveTotal = bestPlan.effectiveTotal;
-      diningPlanNote = `${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()}) is within $${Math.abs(
-        diff
-      )} of paying out of pocket ($${foodCost.toLocaleString()}).${kidsPolicyNote}`;
+      diningPlanNote = `${bestPlan.name} ($${bestPlan.packageCost.toLocaleString()} package${
+        bestPlan.extraCashCost > 0 ? ` + $${bestPlan.extraCashCost.toLocaleString()} out-of-pocket` : ''
+      }) is within $${Math.abs(diff)} of paying out of pocket ($${foodCost.toLocaleString()}).${tipNote}${splitStayNote}${kidsPolicyNote}`;
     } else {
       diningPlanVerdict = 'Pay Out of Pocket';
       recommendedDiningName = 'Pay Out of Pocket';
@@ -679,23 +719,23 @@ export function calculateTrip(inputs: CalcInputs): CalcResults {
       recommendedDiningEffectiveTotal = foodCost;
       diningPlanNote = `Paying out of pocket ($${foodCost.toLocaleString()}) saves ~$${Math.abs(
         diff
-      ).toLocaleString()} compared to the ${bestPlan.name} ($${bestPlan.effectiveTotal.toLocaleString()}).${kidsPolicyNote}`;
+      ).toLocaleString()} compared to the ${bestPlan.name} ($${bestPlan.effectiveTotal.toLocaleString()}).${tipNote}${splitStayNote}${kidsPolicyNote}`;
     }
 
-    // Clearly warn if Quick-Service Dining Plan is recommended while Table-Service restaurants are selected
-    if (bestPlan.id === 'quick_service' && selectedTableService.length > 0) {
+    // Clearly explain Dining Plan tier requirements when a Dining Plan is recommended (or warn if QS excludes TS selections)
+    if (bestPlan.id === 'quick_service' && selectedTableService.length > 0 && diningPlanVerdict !== 'Pay Out of Pocket') {
       premiumTierReason = `Note: Your Table-Service selection(s) (${selectedTableService
         .map((r) => r.name)
         .join(', ')}) are NOT included in the Quick-Service Dining Plan—you would pay ~$${tableServiceCashCost.toLocaleString()} out of pocket for those meals.`;
-    } else if (bestPlan.id === 'plus') {
+    } else if (bestPlan.id === 'plus' && diningPlanVerdict !== 'Pay Out of Pocket') {
       const hasTwoCreditMeal = selectedTableService.some((r) => r.ddpCredits === 2);
       premiumTierReason = hasTwoCreditMeal
         ? `Why ${deluxePlanName} is needed: You selected 2-credit Signature/Castle dining (${selectedTableService
             .filter((r) => r.ddpCredits === 2)
             .map((r) => r.name)
-            .join(', ')}), using ${ddpTableCreditsNeeded} Table-Service credits—more than the ${standardPlanName}'s ${nights} credit(s).`
-        : `Why ${deluxePlanName} is needed: Your ${ddpTableCreditsNeeded} Table-Service credits exceed the ${standardPlanName}'s 1 credit/night (${nights} credits).`;
-    } else if (bestPlan.id === 'standard' && ddpTableCreditsNeeded > 0) {
+            .join(', ')}), using ${ddpTableCreditsNeeded} Table-Service credits—more than the ${standardPlanName}'s ${ddpNights} credit(s).`
+        : `Why ${deluxePlanName} is needed: Your ${ddpTableCreditsNeeded} Table-Service credits exceed the ${standardPlanName}'s 1 credit/night (${ddpNights} credits).`;
+    } else if (bestPlan.id === 'standard' && ddpTableCreditsNeeded > 0 && diningPlanVerdict !== 'Pay Out of Pocket') {
       premiumTierReason = `Why ${standardPlanName} is needed over Quick-Service: Your plan includes ${totalTableVisits} Table-Service / Character visit(s) (${ddpTableCreditsNeeded} credits), which are not covered by the Quick-Service Dining Plan.`;
     }
   }

@@ -41,6 +41,7 @@ interface RawScheduleEntry {
 }
 
 const monthCache = new Map<string, Record<string, DayParkSchedule>>();
+const inFlightMonthCache = new Map<string, Promise<Record<string, DayParkSchedule> | null>>();
 
 function parseIsoTimeToMin(isoTime: string, baseDateIso: string): number {
   const datePart = isoTime.slice(0, 10);
@@ -186,90 +187,101 @@ export async function fetchParkScheduleForDate(
     return monthCache.get(cacheKey)![dateIso] ?? null;
   }
 
-  try {
-    const url = `https://api.themeparks.wiki/v1/entity/${entityId}/schedule/${year}/${month}`;
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const data = (await res.json()) as { schedule?: RawScheduleEntry[] };
-    const entries = data.schedule ?? [];
+  let req = inFlightMonthCache.get(cacheKey);
+  if (!req) {
+    req = (async () => {
+      try {
+        const url = `https://api.themeparks.wiki/v1/entity/${entityId}/schedule/${year}/${month}`;
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const data = (await res.json()) as { schedule?: RawScheduleEntry[] };
+        const entries = data.schedule ?? [];
 
-    const byDate: Record<string, RawScheduleEntry[]> = {};
-    for (const entry of entries) {
-      if (!entry.date) continue;
-      if (!byDate[entry.date]) byDate[entry.date] = [];
-      byDate[entry.date].push(entry);
-    }
+        const byDate: Record<string, RawScheduleEntry[]> = {};
+        for (const entry of entries) {
+          if (!entry.date) continue;
+          if (!byDate[entry.date]) byDate[entry.date] = [];
+          byDate[entry.date].push(entry);
+        }
 
-    const parsedMonth: Record<string, DayParkSchedule> = {};
-    const parkInfo = PARKS.find((p) => p.id === parkId);
+        const parsedMonth: Record<string, DayParkSchedule> = {};
+        const parkInfo = PARKS.find((p) => p.id === parkId);
 
-    for (const [dIso, dayEntries] of Object.entries(byDate)) {
-      const operating = dayEntries.find((e) => e.type === 'OPERATING');
-      if (!operating) continue;
+        for (const [dIso, dayEntries] of Object.entries(byDate)) {
+          const operating = dayEntries.find((e) => e.type === 'OPERATING');
+          if (!operating) continue;
 
-      const openMin = parseIsoTimeToMin(operating.openingTime, dIso);
-      const closeMin = parseIsoTimeToMin(operating.closingTime, dIso);
+          const openMin = parseIsoTimeToMin(operating.openingTime, dIso);
+          const closeMin = parseIsoTimeToMin(operating.closingTime, dIso);
 
-      const earlyEntry = dayEntries.find(
-        (e) =>
-          e.type === 'TICKETED_EVENT' &&
-          (e.description ?? '').toLowerCase().includes('early entry')
-      );
-      const earlyEntryMin = earlyEntry
-        ? parseIsoTimeToMin(earlyEntry.openingTime, dIso)
-        : null;
+          const earlyEntry = dayEntries.find(
+            (e) =>
+              e.type === 'TICKETED_EVENT' &&
+              (e.description ?? '').toLowerCase().includes('early entry')
+          );
+          const earlyEntryMin = earlyEntry
+            ? parseIsoTimeToMin(earlyEntry.openingTime, dIso)
+            : null;
 
-      const special = dayEntries.find(
-        (e) =>
-          e.type === 'TICKETED_EVENT' &&
-          (e.description ?? '').toLowerCase().includes('special')
-      );
-      const specialStartMin = special ? parseIsoTimeToMin(special.openingTime, dIso) : 0;
-      const specialEvent = special
-        ? {
-            label: getSpecialEventName(parkId, dIso, specialStartMin, special.description),
-            startMin: specialStartMin,
-            endMin: parseIsoTimeToMin(special.closingTime, dIso),
-          }
-        : null;
+          const special = dayEntries.find(
+            (e) =>
+              e.type === 'TICKETED_EVENT' &&
+              (e.description ?? '').toLowerCase().includes('special')
+          );
+          const specialStartMin = special ? parseIsoTimeToMin(special.openingTime, dIso) : 0;
+          const specialEvent = special
+            ? {
+                label: getSpecialEventName(parkId, dIso, specialStartMin, special.description),
+                startMin: specialStartMin,
+                endMin: parseIsoTimeToMin(special.closingTime, dIso),
+              }
+            : null;
 
-      const extended = dayEntries.find(
-        (e) =>
-          e.type === 'TICKETED_EVENT' &&
-          (e.description ?? '').toLowerCase().includes('extended')
-      );
-      const extendedEvening = extended
-        ? {
-            startMin: parseIsoTimeToMin(extended.openingTime, dIso),
-            endMin: parseIsoTimeToMin(extended.closingTime, dIso),
-          }
-        : null;
+          const extended = dayEntries.find(
+            (e) =>
+              e.type === 'TICKETED_EVENT' &&
+              (e.description ?? '').toLowerCase().includes('extended')
+          );
+          const extendedEvening = extended
+            ? {
+                startMin: parseIsoTimeToMin(extended.openingTime, dIso),
+                endMin: parseIsoTimeToMin(extended.closingTime, dIso),
+              }
+            : null;
 
-      const isEarlyClose = parkInfo?.id !== 'ak' && closeMin <= 19 * 60 + 30;
-      const llMultiPurchase = (operating.purchases ?? []).find((p) =>
-        (p.name ?? '').toLowerCase().includes('multi pass')
-      );
-      const llMultiPassPrice =
-        typeof llMultiPurchase?.price?.amount === 'number'
-          ? Math.round(llMultiPurchase.price.amount / 100)
-          : null;
+          const isEarlyClose = parkInfo?.id !== 'ak' && closeMin <= 19 * 60 + 30;
+          const llMultiPurchase = (operating.purchases ?? []).find((p) =>
+            (p.name ?? '').toLowerCase().includes('multi pass')
+          );
+          const llMultiPassPrice =
+            typeof llMultiPurchase?.price?.amount === 'number'
+              ? Math.round(llMultiPurchase.price.amount / 100)
+              : null;
 
-      parsedMonth[dIso] = {
-        dateIso: dIso,
-        parkId,
-        openMin,
-        closeMin,
-        earlyEntryMin,
-        specialEvent,
-        extendedEvening,
-        isEarlyClose,
-        llMultiPassPrice,
-      };
-    }
+          parsedMonth[dIso] = {
+            dateIso: dIso,
+            parkId,
+            openMin,
+            closeMin,
+            earlyEntryMin,
+            specialEvent,
+            extendedEvening,
+            isEarlyClose,
+            llMultiPassPrice,
+          };
+        }
 
-    monthCache.set(cacheKey, parsedMonth);
-    return parsedMonth[dateIso] ?? null;
-  } catch {
-    return null;
+        monthCache.set(cacheKey, parsedMonth);
+        return parsedMonth;
+      } catch {
+        return null;
+      } finally {
+        inFlightMonthCache.delete(cacheKey);
+      }
+    })();
+    inFlightMonthCache.set(cacheKey, req);
   }
+
+  const parsed = await req;
+  return parsed?.[dateIso] ?? null;
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -57,7 +57,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
   const [showSplitStay, setShowSplitStay] = useState<boolean>(
     () => Boolean(inputs.hotelByNight && Object.keys(inputs.hotelByNight).length > 0)
   );
-  const results = calculateTrip(inputs);
+  const results = useMemo(() => calculateTrip(inputs), [inputs]);
   const resortHotels = HOTELS.filter((h) => h.resort === inputs.resort);
   const quickServiceOptions = RESTAURANTS.filter(
     (r) => r.resort === inputs.resort && r.category === 'quick'
@@ -379,14 +379,18 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                 cells.push({ iso, day: d });
               }
 
+              const addDaysLocalIso = (baseIso: string, addDays: number): string => {
+                const [by, bm, bd] = baseIso.split('-').map(Number);
+                const dt = new Date(by, (bm || 1) - 1, (bd || 1) + addDays);
+                return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+              };
+
               const handlePickDate = (pickedIso: string) => {
                 if (pickedIso < todayIso) return;
                 if (calendarStep === 'checkin') {
                   let nextOut = inputs.checkOutDate;
                   if (nextOut <= pickedIso) {
-                    const d = new Date(pickedIso + 'T12:00:00');
-                    d.setDate(d.getDate() + 4);
-                    nextOut = d.toISOString().slice(0, 10);
+                    nextOut = addDaysLocalIso(pickedIso, 4);
                   }
                   const diffDays = Math.round(
                     (new Date(nextOut + 'T12:00:00').getTime() -
@@ -403,9 +407,7 @@ export const TripCalculator: React.FC<TripCalculatorProps> = ({
                 } else {
                   if (pickedIso <= inputs.checkInDate) {
                     // If user taps an earlier/same date while on Check-Out, treat it as new Check-In
-                    const d = new Date(pickedIso + 'T12:00:00');
-                    d.setDate(d.getDate() + 4);
-                    const nextOut = d.toISOString().slice(0, 10);
+                    const nextOut = addDaysLocalIso(pickedIso, 4);
                     onChange({
                       ...inputs,
                       checkInDate: pickedIso,

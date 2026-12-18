@@ -56,6 +56,7 @@ interface RawLiveEntry {
 }
 
 const liveCache = new Map<ParkId, { fetchedAt: number; map: Record<string, LiveAttractionStatus> }>();
+const liveInFlight = new Map<ParkId, Promise<Record<string, LiveAttractionStatus>>>();
 
 export async function fetchLiveParkData(
   parkId: ParkId,
@@ -69,66 +70,78 @@ export async function fetchLiveParkData(
   const entityId = PARK_ENTITY_IDS[parkId];
   if (!entityId) return {};
 
-  try {
-    const res = await fetch(`https://api.themeparks.wiki/v1/entity/${entityId}/live`);
-    if (!res.ok) return cached?.map ?? {};
-    const data = (await res.json()) as { liveData?: RawLiveEntry[] };
-    const entries = (data.liveData ?? []).filter(
-      (e) => e.entityType === 'ATTRACTION' || e.entityType === 'SHOW'
-    );
+  const existing = liveInFlight.get(parkId);
+  if (!forceRefresh && existing) {
+    return existing;
+  }
 
-    const parkAttractions = ATTRACTIONS.filter((a) => a.parkId === parkId);
-    const result: Record<string, LiveAttractionStatus> = {};
-    const nowIso = new Date().toISOString();
+  const req = (async () => {
+    try {
+      const res = await fetch(`https://api.themeparks.wiki/v1/entity/${entityId}/live`);
+      if (!res.ok) return cached?.map ?? {};
+      const data = (await res.json()) as { liveData?: RawLiveEntry[] };
+      const entries = (data.liveData ?? []).filter(
+        (e) => e.entityType === 'ATTRACTION' || e.entityType === 'SHOW'
+      );
 
-    for (const attr of parkAttractions) {
-      const candidates = [attr.name, ...(attr.liveNameAliases ?? [])].map(normalizeName);
-      let match = entries.find((e) => {
-        if (!e.name) return false;
-        const norm = normalizeName(e.name);
-        return candidates.includes(norm);
-      });
+      const parkAttractions = ATTRACTIONS.filter((a) => a.parkId === parkId);
+      const result: Record<string, LiveAttractionStatus> = {};
+      const nowIso = new Date().toISOString();
 
-      if (!match) {
-        match = entries.find((e) => {
+      for (const attr of parkAttractions) {
+        const candidates = [attr.name, ...(attr.liveNameAliases ?? [])].map(normalizeName);
+        let match = entries.find((e) => {
           if (!e.name) return false;
           const norm = normalizeName(e.name);
-          return candidates.some((c) => norm.includes(c) || c.includes(norm));
+          return candidates.includes(norm);
         });
-      }
 
-      if (match && match.status) {
-        const srQueue = match.queue?.SINGLE_RIDER;
-        let singleRiderOpen: boolean | null = null;
-        if (attr.singleRider) {
-          if (match.status === 'DOWN' || match.status === 'REFURBISHMENT') {
-            singleRiderOpen = false;
-          } else if (match.status === 'OPERATING') {
-            const srClosedState =
-              srQueue?.state === 'CLOSED' || srQueue?.state === 'FINISHED';
-            singleRiderOpen = Boolean(srQueue && !srClosedState);
-          }
+        if (!match) {
+          match = entries.find((e) => {
+            if (!e.name) return false;
+            const norm = normalizeName(e.name);
+            return candidates.some((c) => norm.includes(c) || c.includes(norm));
+          });
         }
 
-        result[attr.id] = {
-          attractionId: attr.id,
-          status: match.status,
-          standbyWaitMin:
-            typeof match.queue?.STANDBY?.waitTime === 'number'
-              ? match.queue.STANDBY.waitTime
-              : null,
-          singleRiderOpen,
-          lastUpdatedIso: match.lastUpdated ?? nowIso,
-          matchedName: match.name ?? attr.name,
-        };
-      }
-    }
+        if (match && match.status) {
+          const srQueue = match.queue?.SINGLE_RIDER;
+          let singleRiderOpen: boolean | null = null;
+          if (attr.singleRider) {
+            if (match.status === 'DOWN' || match.status === 'REFURBISHMENT') {
+              singleRiderOpen = false;
+            } else if (match.status === 'OPERATING') {
+              const srClosedState =
+                srQueue?.state === 'CLOSED' || srQueue?.state === 'FINISHED';
+              singleRiderOpen = Boolean(srQueue && !srClosedState);
+            }
+          }
 
-    liveCache.set(parkId, { fetchedAt: Date.now(), map: result });
-    return result;
-  } catch {
-    return cached?.map ?? {};
-  }
+          result[attr.id] = {
+            attractionId: attr.id,
+            status: match.status,
+            standbyWaitMin:
+              typeof match.queue?.STANDBY?.waitTime === 'number'
+                ? match.queue.STANDBY.waitTime
+                : null,
+            singleRiderOpen,
+            lastUpdatedIso: match.lastUpdated ?? nowIso,
+            matchedName: match.name ?? attr.name,
+          };
+        }
+      }
+
+      liveCache.set(parkId, { fetchedAt: Date.now(), map: result });
+      return result;
+    } catch {
+      return cached?.map ?? {};
+    } finally {
+      liveInFlight.delete(parkId);
+    }
+  })();
+
+  liveInFlight.set(parkId, req);
+  return req;
 }
 
 export function getHotelTransitEstimate(
@@ -1169,7 +1182,8 @@ export async function optimizeBestParksForTrip(
                   })
               )
             : -Infinity;
-        const isLightestCrowdPark = combinedCrowdDelta > otherMaxDelta;
+        const isLightestCrowdPark =
+          resortParks.length > 1 && combinedCrowdDelta > otherMaxDelta;
         const transit = getHotelTransitEstimate(hotel, pId);
         let score =
           tripPriority === 'low_waits'
@@ -1786,7 +1800,10 @@ export async function optimizeBestParksForTrip(
           return otherOpt && otherOpt.baseScore > opt.baseScore;
         });
 
-        if (opt.hasEarlyClose && opt.earlyCloseMsg) {
+        const dayDur = prefs?.dayDurationPrefs?.[idx] ?? 'rope_drop_to_close';
+        const treatEarlyCloseAsNegative = !prefs?.okayWithEarlyClose && dayDur !== 'few_hours';
+
+        if (opt.hasEarlyClose && opt.earlyCloseMsg && treatEarlyCloseAsNegative) {
           if (scheduledDays.length > 0) {
             const targetDay = betterDay ?? scheduledDays[0];
             reasons.push(

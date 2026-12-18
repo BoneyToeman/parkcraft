@@ -126,7 +126,8 @@ export const PlanMyTripModal: React.FC<PlanMyTripModalProps> = ({
   const togglePark = (pId: ParkId) => {
     setSelectedParks((prev) => {
       const exists = prev.includes(pId);
-      if (exists && prev.length === 1) return prev; // Keep at least 1 park selected
+      const minRequired = parkHop && resortParks.length > 1 ? 2 : 1;
+      if (exists && prev.length <= minRequired) return prev;
       const next = exists ? prev.filter((id) => id !== pId) : [...prev, pId];
       setDaysPerPark((prevCounts) => {
         const updated = { ...prevCounts };
@@ -321,7 +322,12 @@ export const PlanMyTripModal: React.FC<PlanMyTripModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setParkHop(true)}
+                    onClick={() => {
+                      setParkHop(true);
+                      if (selectedParks.length < 2 && resortParks.length >= 2) {
+                        setSelectedParks(resortParks.slice(0, 2).map((p) => p.id));
+                      }
+                    }}
                     style={{
                       textAlign: 'left',
                       padding: '11px 13px',
@@ -350,7 +356,9 @@ export const PlanMyTripModal: React.FC<PlanMyTripModalProps> = ({
                   Which parks do you wish to attend?
                 </div>
                 <div style={{ fontSize: '0.76rem', color: '#64748b', marginBottom: 10 }}>
-                  Select all parks you want included in your optimized plan.
+                  {parkHop
+                    ? 'Select at least 2 parks to pair across your Park Hopping days.'
+                    : 'Select all parks you want included in your optimized plan.'}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {resortParks.map((p) => {

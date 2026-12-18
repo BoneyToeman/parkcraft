@@ -351,194 +351,349 @@ function formatHeavierTripDays(heavyDows: number[], tripDows: Set<number>): stri
 function getDayOfWeekCrowdInfo(
   parkId: ParkId,
   dow: number,
+  dateIso: string,
   tripDows: Set<number>,
   dayIdx: number
 ): { delta: number; pros: string | null; cons: string | null } {
   const fullDay = FULL_DOW_NAMES[dow];
   const src = WAIT_DATA_SOURCES[dayIdx % WAIT_DATA_SOURCES.length];
+  const [, mStr, dStr] = dateIso.split('-');
+  const month = Number(mStr || 1);
+  const day = Number(dStr || 1);
+  const mmdd = month * 100 + day;
+  const isJanToJul = month >= 1 && month <= 7;
+  const seasonWindow = isJanToJul ? 'January–July' : 'August–December';
+
   switch (parkId) {
     case 'mk': {
-      if (dow === 0) {
-        return {
-          delta: 14,
-          pros: `${src} Sundays average the lowest waits at Magic Kingdom`,
-          cons: null,
-        };
+      if (isJanToJul) {
+        if (dow === 0) {
+          return {
+            delta: 14,
+            pros: `${src} Sundays average the lowest waits at Magic Kingdom during ${seasonWindow}`,
+            cons: null,
+          };
+        }
+        if (dow === 4 || dow === 5) {
+          const comp = formatHeavierTripDays([1, 2, 6], tripDows);
+          return {
+            delta: 9,
+            pros: comp
+              ? `${src} ${seasonWindow} ${fullDay}s run lighter at Magic Kingdom ${comp}`
+              : `${src} ${seasonWindow} ${fullDay}s tend to see lighter waits at Magic Kingdom`,
+            cons: null,
+          };
+        }
+        if (dow === 1 || dow === 2) {
+          return {
+            delta: -16,
+            pros: null,
+            cons: `${src} ${seasonWindow} ${fullDay}s carry some of Magic Kingdom's heaviest waits`,
+          };
+        }
+        if (dow === 6) {
+          return {
+            delta: -14,
+            pros: null,
+            cons: `${src} ${seasonWindow} Saturdays bring some of Magic Kingdom’s busiest crowds`,
+          };
+        }
+        return { delta: 0, pros: null, cons: null };
+      } else {
+        // August–December (Party Season)
+        if (dow === 5 || dow === 0) {
+          return {
+            delta: 14,
+            pros: `${src} ${fullDay}s average the lowest waits at Magic Kingdom during ${seasonWindow} party season`,
+            cons: null,
+          };
+        }
+        if (dow === 2 || dow === 4) {
+          const comp = formatHeavierTripDays([1, 6], tripDows);
+          return {
+            delta: 8,
+            pros: comp
+              ? `${src} ${seasonWindow} ${fullDay}s run lighter at Magic Kingdom ${comp}`
+              : `${src} ${seasonWindow} ${fullDay}s tend to see lighter lines at Magic Kingdom`,
+            cons: null,
+          };
+        }
+        if (dow === 6) {
+          return {
+            delta: -18,
+            pros: null,
+            cons: `${src} ${seasonWindow} Saturdays are Magic Kingdom’s busiest day of the week`,
+          };
+        }
+        if (dow === 1) {
+          return {
+            delta: -14,
+            pros: null,
+            cons: `${src} ${seasonWindow} Mondays carry heavy arrival-week crowds at Magic Kingdom`,
+          };
+        }
+        return { delta: 0, pros: null, cons: null };
       }
-      if (dow === 4 || dow === 5 || dow === 2) {
-        const comp = formatHeavierTripDays([1, 6], tripDows);
-        return {
-          delta: dow === 2 ? 7 : 10,
-          pros: comp
-            ? `${src} ${fullDay}s run lighter at Magic Kingdom ${comp}`
-            : `${src} ${fullDay}s tend to see lighter crowds at Magic Kingdom`,
-          cons: null,
-        };
-      }
-      if (dow === 1) {
-        return {
-          delta: -18,
-          pros: null,
-          cons: `${src} Mondays carry some of Magic Kingdom's heaviest arrival-week crowds`,
-        };
-      }
-      if (dow === 6) {
-        return {
-          delta: -16,
-          pros: null,
-          cons: `${src} Saturdays bring some of Magic Kingdom’s busiest crowds`,
-        };
-      }
-      return { delta: 0, pros: null, cons: null };
     }
     case 'epcot': {
+      const noFestivalSummer = mmdd >= 603 && mmdd <= 826;
+      if (noFestivalSummer) {
+        if (dow === 0) {
+          return {
+            delta: 14,
+            pros: `${src} Sundays become EPCOT's lowest-wait day during the festival-free summer window`,
+            cons: null,
+          };
+        }
+        if (dow === 3 || dow === 2) {
+          return {
+            delta: 10,
+            pros: `${src} mid-week ${fullDay}s stay light at EPCOT during the summer non-festival window`,
+            cons: null,
+          };
+        }
+        if (dow === 1) {
+          return {
+            delta: -14,
+            pros: null,
+            cons: `${src} Mondays carry EPCOT's heaviest waits during the non-festival summer weeks`,
+          };
+        }
+        return { delta: 2, pros: null, cons: null };
+      }
       if (dow === 3) {
         return {
           delta: 14,
-          pros: `${src} Wednesdays have the lowest average waits at EPCOT`,
+          pros: `${src} Wednesdays have the lowest average waits at EPCOT during ${seasonWindow}`,
           cons: null,
         };
       }
-      if (dow === 2) {
-        const hasWeekend = tripDows.has(5) || tripDows.has(6) || tripDows.has(0);
-        const hasMonday = tripDows.has(1);
-        let pros = `${src} Tuesdays tend to see calmer crowds at EPCOT`;
-        if (hasWeekend && hasMonday) {
-          pros = `${src} Tuesdays see calmer World Showcase crowds than Mondays and weekends`;
-        } else if (hasWeekend) {
-          pros = `${src} Tuesdays see calmer World Showcase crowds than busy festival weekends`;
-        } else if (hasMonday) {
-          pros = `${src} Tuesdays run lighter at EPCOT than Mondays`;
-        }
-        return { delta: 10, pros, cons: null };
+      if (dow === 2 || dow === 4) {
+        const comp = formatHeavierTripDays([1, 6], tripDows);
+        return {
+          delta: dow === 2 ? 11 : 8,
+          pros: comp
+            ? `${src} ${seasonWindow} ${fullDay}s see calmer EPCOT crowds ${comp}`
+            : `${src} ${seasonWindow} ${fullDay}s are among EPCOT's lowest-wait days`,
+          cons: null,
+        };
       }
       if (dow === 6) {
         return {
           delta: -16,
           pros: null,
-          cons: `${src} Saturdays draw heavy local and festival turnout at EPCOT`,
+          cons: `${src} ${seasonWindow} Saturdays draw EPCOT's heaviest festival turnout`,
         };
       }
       if (dow === 5 || dow === 1) {
         return {
           delta: -10,
           pros: null,
-          cons: `${src} ${fullDay}s tend to bring busier waits to EPCOT`,
+          cons: `${src} ${seasonWindow} ${fullDay}s tend to bring busier waits to EPCOT`,
         };
       }
-      return { delta: 2, pros: null, cons: null };
+      return { delta: 0, pros: null, cons: null };
     }
     case 'hs': {
-      if (dow === 3) {
-        return {
-          delta: 12,
-          pros: `${src} Wednesdays have the lowest average waits at Hollywood Studios`,
-          cons: null,
-        };
+      if (isJanToJul) {
+        if (dow === 3 || dow === 0) {
+          return {
+            delta: 13,
+            pros: `${src} ${fullDay}s tie for the lowest average waits at Hollywood Studios during ${seasonWindow}`,
+            cons: null,
+          };
+        }
+        if (dow === 2 || dow === 4) {
+          const comp = formatHeavierTripDays([5, 6], tripDows);
+          return {
+            delta: 7,
+            pros: comp
+              ? `${src} ${seasonWindow} ${fullDay}s trend lighter at Hollywood Studios ${comp}`
+              : `${src} ${seasonWindow} ${fullDay}s tend to have lighter waits at Hollywood Studios`,
+            cons: null,
+          };
+        }
+        if (dow === 6) {
+          return {
+            delta: -7,
+            pros: null,
+            cons: `${src} ${seasonWindow} Saturdays carry some of Hollywood Studios' busiest waits`,
+          };
+        }
+        if (dow === 5 || dow === 1) {
+          return {
+            delta: -9,
+            pros: null,
+            cons: `${src} ${seasonWindow} ${fullDay}s bring heavier waits to Hollywood Studios`,
+          };
+        }
+        return { delta: 0, pros: null, cons: null };
+      } else {
+        // August–December (Party / Jollywood Season)
+        if (dow === 3 || dow === 4) {
+          return {
+            delta: 12,
+            pros: `${src} ${fullDay}s average the lowest waits at Hollywood Studios during ${seasonWindow}`,
+            cons: null,
+          };
+        }
+        if (dow === 6) {
+          return {
+            delta: 5,
+            pros: `${src} ${seasonWindow} Saturdays run comparatively lighter at Hollywood Studios while Magic Kingdom draws non-party weekend crowds`,
+            cons: null,
+          };
+        }
+        if (dow === 1 || dow === 5) {
+          return {
+            delta: -10,
+            pros: null,
+            cons: `${src} ${seasonWindow} ${fullDay}s bring busier waits to Hollywood Studios`,
+          };
+        }
+        return { delta: 0, pros: null, cons: null };
       }
-      if (dow === 4 || dow === 0) {
-        const comp = formatHeavierTripDays([1, 6], tripDows);
-        return {
-          delta: 6,
-          pros: comp
-            ? `${src} ${fullDay}s trend lighter at Hollywood Studios ${comp}`
-            : `${src} ${fullDay}s tend to have manageable crowds at Hollywood Studios`,
-          cons: null,
-        };
-      }
-      if (dow === 6) {
-        return {
-          delta: -6,
-          pros: null,
-          cons: `${src} Saturdays carry some of Hollywood Studios' busiest waits`,
-        };
-      }
-      if (dow === 1) {
-        return {
-          delta: -10,
-          pros: null,
-          cons: `${src} Mondays bring heavier vacation-start crowds to Hollywood Studios`,
-        };
-      }
-      return { delta: 0, pros: null, cons: null };
     }
     case 'ak': {
-      if (dow === 3 || dow === 4) {
+      if (dow === 3) {
         return {
-          delta: 12,
-          pros: `${src} ${fullDay}s have the lowest average waits at Animal Kingdom`,
+          delta: 14,
+          pros: `${src} Wednesdays have the lowest average waits at Animal Kingdom during ${seasonWindow}`,
           cons: null,
         };
       }
-      if (dow === 6) {
+      if (dow === 4) {
         return {
-          delta: -14,
-          pros: null,
-          cons: `${src} Saturdays average the heaviest waits at Animal Kingdom`,
-        };
-      }
-      return { delta: 2, pros: null, cons: null };
-    }
-    case 'dl': {
-      if (dow === 5 || dow === 0) {
-        return {
-          delta: 12,
-          pros: `${src} ${fullDay}s average some of the shortest waits at Disneyland`,
+          delta: 11,
+          pros: `${src} Thursdays are a close second-lowest wait day at Animal Kingdom during ${seasonWindow}`,
           cons: null,
         };
       }
-      if (dow === 3 || dow === 4) {
-        const comp = formatHeavierTripDays([1, 6], tripDows);
+      if (dow === 2 && isJanToJul) {
+        const comp = formatHeavierTripDays([6, 0], tripDows);
         return {
-          delta: 8,
+          delta: 7,
           pros: comp
-            ? `${src} ${fullDay}s run lighter at Disneyland ${comp}`
-            : `${src} ${fullDay}s tend to see lighter lines at Disneyland`,
+            ? `${src} ${seasonWindow} Tuesdays run lighter at Animal Kingdom ${comp}`
+            : `${src} ${seasonWindow} Tuesdays are a strong mid-week option at Animal Kingdom`,
           cons: null,
         };
       }
-      if (dow === 1) {
+      if (dow === 6) {
         return {
-          delta: -14,
+          delta: -15,
           pros: null,
-          cons: `${src} Mondays average some of the longest waits at Disneyland`,
+          cons: `${src} ${seasonWindow} Saturdays average the heaviest waits at Animal Kingdom`,
         };
       }
-      if (dow === 6) {
+      if (dow === 0) {
         return {
           delta: -10,
           pros: null,
-          cons: `${src} Saturdays bring heavy weekend crowds to Disneyland`,
+          cons: `${src} ${seasonWindow} Sundays run busier at Animal Kingdom than mid-week days`,
         };
       }
       return { delta: 0, pros: null, cons: null };
     }
+    case 'dl': {
+      if (isJanToJul) {
+        if (dow === 0 || dow === 5) {
+          return {
+            delta: 13,
+            pros: `${src} ${fullDay}s average the shortest waits at Disneyland during ${seasonWindow}`,
+            cons: null,
+          };
+        }
+        if (dow === 4) {
+          const comp = formatHeavierTripDays([1, 2, 6], tripDows);
+          return {
+            delta: 8,
+            pros: comp
+              ? `${src} ${seasonWindow} Thursdays run lighter at Disneyland ${comp}`
+              : `${src} ${seasonWindow} Thursdays tend to see lighter lines at Disneyland`,
+            cons: null,
+          };
+        }
+        if (dow === 6 || dow === 1) {
+          return {
+            delta: -13,
+            pros: null,
+            cons: `${src} ${seasonWindow} ${fullDay}s carry Disneyland's longest waits`,
+          };
+        }
+        return { delta: 0, pros: null, cons: null };
+      } else {
+        if (dow === 3 || dow === 5) {
+          return {
+            delta: 13,
+            pros: `${src} ${fullDay}s average the shortest waits at Disneyland during ${seasonWindow}`,
+            cons: null,
+          };
+        }
+        if (dow === 0) {
+          const comp = formatHeavierTripDays([1, 6], tripDows);
+          return {
+            delta: 8,
+            pros: comp
+              ? `${src} ${seasonWindow} Sundays run lighter at Disneyland ${comp}`
+              : `${src} ${seasonWindow} Sundays tend to see lighter lines at Disneyland`,
+            cons: null,
+          };
+        }
+        if (dow === 1 || dow === 6) {
+          return {
+            delta: -13,
+            pros: null,
+            cons: `${src} ${seasonWindow} ${fullDay}s bring Disneyland's longest waits`,
+          };
+        }
+        return { delta: 0, pros: null, cons: null };
+      }
+    }
     case 'dca': {
-      if (dow === 4 || dow === 5) {
-        return {
-          delta: 12,
-          pros: `${src} ${fullDay}s have the lowest average waits at Disney California Adventure`,
-          cons: null,
-        };
+      if (isJanToJul) {
+        if (dow === 1 || dow === 5) {
+          return {
+            delta: 13,
+            pros: `${src} ${fullDay}s average the shortest waits at Disney California Adventure during ${seasonWindow}`,
+            cons: null,
+          };
+        }
+        if (dow === 4) {
+          const comp = formatHeavierTripDays([2, 6], tripDows);
+          return {
+            delta: 7,
+            pros: comp
+              ? `${src} ${seasonWindow} Thursdays run lighter at Disney California Adventure ${comp}`
+              : `${src} ${seasonWindow} Thursdays see manageable lines at Disney California Adventure`,
+            cons: null,
+          };
+        }
+        if (dow === 6 || dow === 2) {
+          return {
+            delta: -13,
+            pros: null,
+            cons: `${src} ${seasonWindow} ${fullDay}s carry Disney California Adventure's longest waits`,
+          };
+        }
+        return { delta: 0, pros: null, cons: null };
+      } else {
+        if (dow === 4 || dow === 5) {
+          return {
+            delta: 13,
+            pros: `${src} ${fullDay}s have the lowest average waits at Disney California Adventure during ${seasonWindow}`,
+            cons: null,
+          };
+        }
+        if (dow === 6 || dow === 1) {
+          return {
+            delta: -13,
+            pros: null,
+            cons: `${src} ${seasonWindow} ${fullDay}s carry the heaviest waits at Disney California Adventure`,
+          };
+        }
+        return { delta: 0, pros: null, cons: null };
       }
-      if (dow === 3) {
-        const comp = formatHeavierTripDays([6], tripDows);
-        return {
-          delta: 6,
-          pros: comp
-            ? `${src} Wednesdays run lighter at Disney California Adventure ${comp}`
-            : `${src} Wednesdays tend to bring manageable lines to Disney California Adventure`,
-          cons: null,
-        };
-      }
-      if (dow === 6) {
-        return {
-          delta: -12,
-          pros: null,
-          cons: `${src} Saturdays carry the heaviest waits at Disney California Adventure`,
-        };
-      }
-      return { delta: 0, pros: null, cons: null };
     }
   }
 }
@@ -895,7 +1050,7 @@ export async function optimizeBestParksForTrip(
       for (const pId of resortParks) {
         const sched = dayScheds[pId];
         const hrs = getEffectiveHours(pId, sched, hasExtended, hasSpecial);
-        const crowd = getDayOfWeekCrowdInfo(pId, dow, tripDowsSet, idx);
+        const crowd = getDayOfWeekCrowdInfo(pId, dow, dateIso, tripDowsSet, idx);
         const dateEvent = getDateSpecificImpact(resort, pId, dateIso, dow, false);
         const prevEarlyClose = Boolean(prevScheds[pId]?.isEarlyClose);
         const prevCloseMin = prevScheds[pId]?.closeMin;
@@ -903,7 +1058,7 @@ export async function optimizeBestParksForTrip(
         const otherMaxDelta = Math.max(
           ...resortParks
             .filter((id) => id !== pId)
-            .map((id) => getDayOfWeekCrowdInfo(id, dow, tripDowsSet, idx).delta)
+            .map((id) => getDayOfWeekCrowdInfo(id, dow, dateIso, tripDowsSet, idx).delta)
         );
         const isLightestCrowdPark = crowd.delta > otherMaxDelta;
         const transit = getHotelTransitEstimate(hotel, pId);
@@ -997,12 +1152,12 @@ export async function optimizeBestParksForTrip(
           }
         }
 
-        // 4. Verified Date-Specific Event / Festival Impact
-        if (dateEvent.note) {
+        // 4. Verified Date-Specific Event / Festival Impact (ONLY when it explains why THIS park was chosen)
+        if (dateEvent.note && dateEvent.delta > 0) {
           notes.push(dateEvent.note);
         }
 
-        // 5. Historical Weekday Crowd Advantage (trip-aware)
+        // 5. Historical Season-Specific Weekday Crowd Advantage (trip-aware)
         if (crowd.pros) {
           notes.push(crowd.pros);
         } else if (crowd.cons && isLightestCrowdPark) {
@@ -1043,8 +1198,8 @@ export async function optimizeBestParksForTrip(
           const endSched = dayScheds[endId];
           const startHrs = getEffectiveHours(startId, startSched, false, false);
           const endHrs = getEffectiveHours(endId, endSched, hasExtended, hasSpecial);
-          const startCrowd = getDayOfWeekCrowdInfo(startId, dow, tripDowsSet, idx);
-          const endCrowd = getDayOfWeekCrowdInfo(endId, dow, tripDowsSet, idx);
+          const startCrowd = getDayOfWeekCrowdInfo(startId, dow, dateIso, tripDowsSet, idx);
+          const endCrowd = getDayOfWeekCrowdInfo(endId, dow, dateIso, tripDowsSet, idx);
           const startEvent = getDateSpecificImpact(resort, startId, dateIso, dow, true);
           const endEvent = getDateSpecificImpact(resort, endId, dateIso, dow, false);
           const route = getParkHopRoute(startId, endId);
@@ -1117,7 +1272,12 @@ export async function optimizeBestParksForTrip(
             score -= 18;
           }
 
-          const extraDetail = endEvent.note ?? startEvent.note;
+          const extraDetail =
+            endEvent.delta > 0 && endEvent.note
+              ? endEvent.note
+              : startEvent.delta > 0 && startEvent.note
+                ? startEvent.note
+                : null;
           const suffix = extraDetail ? ` ${extraDetail}.` : '';
 
           dayOpts.push({

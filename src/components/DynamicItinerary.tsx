@@ -1475,7 +1475,31 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       rel="noopener noreferrer"
                       style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
                     >
-                      TouringPlans: Magic Kingdom Day-of-Week Wait Study
+                      TouringPlans: MK Seasonal Wait Study
+                    </a>
+                    <a
+                      href="https://touringplans.com/blog/the-best-day-of-the-week-to-visit-epcot-for-low-waits/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      TouringPlans: EPCOT Wait Study
+                    </a>
+                    <a
+                      href="https://touringplans.com/blog/the-best-day-to-visit-disneys-hollywood-studios/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      TouringPlans: HS Wait Study
+                    </a>
+                    <a
+                      href="https://touringplans.com/blog/the-best-day-of-the-week-to-visit-disneys-animal-kingdom/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      TouringPlans: AK Wait Study
                     </a>
                     <a
                       href="https://talk.thrill-data.com/blogs/entry/68-best-worst-days-to-visit-disney-world-in-2025/"

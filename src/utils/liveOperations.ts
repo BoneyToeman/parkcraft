@@ -542,6 +542,193 @@ function getDayOfWeekCrowdInfo(
   }
 }
 
+function getEpcotFestivalName(mmdd: number): string | null {
+  if (mmdd >= 115 && mmdd <= 224) return 'EPCOT International Festival of the Arts';
+  if (mmdd >= 303 && mmdd <= 602) return 'EPCOT International Flower & Garden Festival';
+  if (mmdd >= 827 && mmdd <= 1122) return 'EPCOT International Food & Wine Festival';
+  if (mmdd >= 1127 && mmdd <= 1230) return 'EPCOT International Festival of the Holidays';
+  return null;
+}
+
+function getSeasonalParkContext(
+  resort: ResortId,
+  parkId: ParkId,
+  dateIso: string,
+  dow: number,
+  isHopStart: boolean,
+  dayIdx: number
+): { delta: number; note: string } {
+  const [, mStr, dStr] = dateIso.split('-');
+  const m = Number(mStr || 1);
+  const d = Number(dStr || 1);
+  const mmdd = m * 100 + d;
+  const isWeekend = dow === 5 || dow === 6 || dow === 0;
+  const isMidweek = dow >= 2 && dow <= 4;
+
+  if (resort === 'dlr') {
+    if (mmdd >= 1114 || mmdd <= 107) {
+      return {
+        delta: parkId === 'dl' ? (isMidweek ? 4 : -2) : 2,
+        note:
+          parkId === 'dl'
+            ? 'Holiday season brings Haunted Mansion Holiday and festive overlays (midweek visits dodge peak seasonal lines)'
+            : 'Winter holiday decor and Festival of Holidays menus run alongside calmer crowd flow than next door at Disneyland',
+      };
+    }
+    if (mmdd >= 120 && mmdd <= 218) {
+      return {
+        delta: parkId === 'dca' ? (isWeekend ? -6 : 5) : 3,
+        note:
+          parkId === 'dca'
+            ? 'Late-winter Lunar New Year celebrations at DCA draw extra weekend locals while weekdays stay lighter'
+            : 'Post-holiday winter value dates keep overall Disneyland wait times lower than spring and summer',
+      };
+    }
+    if (mmdd >= 301 && mmdd <= 422) {
+      return {
+        delta: parkId === 'dca' ? (isWeekend ? -6 : 4) : 0,
+        note:
+          parkId === 'dca'
+            ? 'Spring Break and DCA’s Food & Wine Festival boost weekend turnout, making weekdays ideal'
+            : 'Spring Break travel increases resort demand across March and early April',
+      };
+    }
+    if (mmdd >= 901 && mmdd <= 1031) {
+      return {
+        delta: parkId === 'dca' && (dow === 0 || dow === 2 || dow === 4) ? (isHopStart ? 6 : -6) : 2,
+        note:
+          parkId === 'dca'
+            ? 'Halloween Time and Oogie Boogie Bash alter evening park hours at DCA on select nights'
+            : 'Fall Halloween overlays like Haunted Mansion Holiday draw seasonal demand across the resort',
+      };
+    }
+    if (mmdd >= 601 && mmdd <= 820) {
+      return {
+        delta: 0,
+        note: 'Summer break brings warmer SoCal afternoons and peak nighttime entertainment schedules',
+      };
+    }
+    return {
+      delta: 2,
+      note: 'Shoulder-season dates typically bring steadier crowd levels than major holiday weeks',
+    };
+  }
+
+  // Walt Disney World seasonal calendar, festivals & Florida weather
+  const festival = getEpcotFestivalName(mmdd);
+  let delta = 0;
+  let note = '';
+
+  // 1. EPCOT Festivals & No-Festival Gap
+  if (parkId === 'epcot') {
+    if (festival) {
+      if (isWeekend) {
+        delta -= mmdd >= 827 ? 10 : 7;
+        note = `${festival} draws heavier local weekend crowds to World Showcase`;
+      } else if (isMidweek) {
+        delta += 6;
+        note = `Mid-week dates are the sweet spot for ${festival} without weekend local crowds`;
+      } else {
+        note = `${festival} is active during your trip`;
+      }
+    } else if (mmdd >= 615 && mmdd <= 825) {
+      delta += 6;
+      note = 'Between EPCOT festivals, summer World Showcase crowds run calmer than festival months';
+    }
+  }
+
+  // 2. Time-of-year demand tiers & Florida weather dynamics
+  if (mmdd >= 1219 || mmdd <= 104) {
+    // Christmas – New Year's Peak
+    if (parkId === 'epcot') delta += 6;
+    else if (parkId === 'ak') delta += 4;
+    else delta -= 4;
+
+    if (!note) {
+      note =
+        parkId === 'epcot'
+          ? 'During peak Christmas–New Year’s crowds, EPCOT’s spacious World Showcase absorbs heavy volume better than smaller parks'
+          : 'Peak holiday week brings the year’s highest attendance, making early rope drop essential';
+    }
+  } else if (mmdd >= 105 && mmdd <= 212) {
+    // Post-Holiday Winter Value Window + Mild Weather
+    if (parkId === 'ak') delta += 7;
+    else if (parkId === 'mk') delta += 2;
+
+    if (!note) {
+      if (parkId === 'ak') {
+        note =
+          'Mild winter weather and post-holiday value-season dates keep Animal Kingdom’s outdoor trails comfortable all day';
+      } else {
+        const winterPhrases = [
+          'Late-winter value dates sit in one of the quietest post-holiday windows while schools are in session',
+          'Winter off-peak attendance keeps standby lines lighter than spring break and holiday weeks',
+          'Cooler mid-winter travel dates help keep overall resort demand below seasonal averages',
+        ];
+        note = winterPhrases[dayIdx % winterPhrases.length];
+      }
+    }
+  } else if (mmdd >= 213 && mmdd <= 418) {
+    // Presidents' Day & Spring Break
+    if (parkId === 'epcot' && isMidweek) delta += 3;
+    if (!note) {
+      note =
+        mmdd <= 223
+          ? 'Presidents’ Day holiday travel lifts mid-February attendance above early-winter lows'
+          : 'Spring Break travel increases park demand from March through mid-April';
+    }
+  } else if (mmdd >= 419 && mmdd <= 531) {
+    // Late Spring Shoulder
+    if (parkId === 'ak') delta += 4;
+    if (!note) {
+      note = 'Late-spring shoulder dates offer warm weather and steadier crowds before summer school breaks begin';
+    }
+  } else if (mmdd >= 601 && mmdd <= 814) {
+    // Florida Summer Heat & Afternoon Thunderstorms
+    if (parkId === 'epcot' || parkId === 'hs') {
+      delta += isHopStart ? 0 : 6;
+      if (!note) {
+        note =
+          'Summer heat and afternoon storms favor parks with high indoor air-conditioned attraction coverage';
+      }
+    } else if (parkId === 'ak') {
+      delta += isHopStart ? 7 : -6;
+      if (!note) {
+        note = isHopStart
+          ? 'Early-morning Animal Kingdom rope drop beats peak Florida summer heat and afternoon thunderstorms'
+          : 'Summer afternoons can bring high heat and lightning pauses at Animal Kingdom’s outdoor rides';
+      }
+    } else if (!note) {
+      note = 'Summer break brings extended daylight hours alongside warm Florida afternoon weather';
+    }
+  } else if (mmdd >= 815 && mmdd <= 930) {
+    // Late-Summer / Back-to-School Low Season
+    if (parkId === 'hs' || parkId === 'mk') delta += 4;
+    if (!note) {
+      note =
+        'Back-to-school late-summer dates historically deliver some of the shortest standby waits of the year';
+    }
+  } else if (mmdd >= 1121 && mmdd <= 1129) {
+    // Thanksgiving Peak
+    if (parkId === 'epcot') delta += 4;
+    if (!note) {
+      note = 'Thanksgiving week is one of fall’s busiest travel periods, favoring early arrivals and high-capacity parks';
+    }
+  } else if (mmdd >= 1201 && mmdd <= 1218) {
+    // Early-to-Mid December Holiday Sweet Spot
+    if (!note) {
+      note =
+        'Early-to-mid December features full holiday decor and shows with lighter crowds than Christmas week';
+    }
+  } else if (!note) {
+    // Fall (Oct 1 – Nov 20)
+    note =
+      'Fall travel brings mild temperatures alongside seasonal Halloween/holiday party transitions';
+  }
+
+  return { delta, note };
+}
+
 function getEffectiveHours(
   parkId: ParkId,
   sched: DayParkSchedule | null | undefined,
@@ -608,6 +795,7 @@ export async function optimizeBestParksForTrip(
   const optionsByDay: DayOption[][] = [];
 
   for (let idx = 0; idx < parkDays; idx++) {
+    const dateIso = dayDates[idx];
     const dow = dayDows[idx];
     const dowLabel = DOW_NAMES[dow];
     const hId = hotelByNight?.[idx] ?? defaultHotelId;
@@ -639,6 +827,7 @@ export async function optimizeBestParksForTrip(
         const sched = dayScheds[pId];
         const hrs = getEffectiveHours(pId, sched, hasExtended, hasSpecial);
         const crowd = getDayOfWeekCrowdInfo(pId, dow, tripDowsSet, idx);
+        const seasonal = getSeasonalParkContext(resort, pId, dateIso, dow, false, idx);
         const otherMaxDelta = Math.max(
           ...resortParks
             .filter((id) => id !== pId)
@@ -646,7 +835,7 @@ export async function optimizeBestParksForTrip(
         );
         const isLightestCrowdPark = crowd.delta > otherMaxDelta;
         const transit = getHotelTransitEstimate(hotel, pId);
-        let score = crowd.delta;
+        let score = crowd.delta + seasonal.delta;
         const notes: string[] = [];
 
         const windowLabel = `${sched ? 'Official hours' : 'Typical hours'} (${dowLabel}): ${formatMinutes(hrs.openMin)}–${formatMinutes(hrs.closeMin)}`;
@@ -696,23 +885,22 @@ export async function optimizeBestParksForTrip(
           );
         }
 
-        if (transit.oneWayMin <= 16) {
-          score += 6;
-          if (notes.length < 2) {
-            notes.push(`Quick ${transit.oneWayMin}m ${transit.mode} ride from ${hotel?.name ?? 'your hotel'}`);
-          }
+        if (seasonal.note && notes.length < 3) {
+          notes.push(seasonal.note);
         }
 
-        if (notes.length === 0) {
-          const openHours = ((hrs.closeMin - hrs.openMin) / 60).toFixed(1).replace(/\.0$/, '');
-          notes.push(`Provides a full ${openHours}-hour touring window while saving stronger weekdays for the other parks`);
+        if (transit.oneWayMin <= 16 && notes.length < 3) {
+          score += 6;
+          notes.push(`Quick ${transit.oneWayMin}m ${transit.mode} ride from ${hotel?.name ?? 'your hotel'}`);
+        } else if (transit.oneWayMin <= 16) {
+          score += 6;
         }
 
         dayOpts.push({
           primaryParkId: pId,
           hopParkIds: [],
           baseScore: score,
-          reason: `${windowLabel}. ${notes.slice(0, 2).join('. ')}.`,
+          reason: `${windowLabel}. ${notes.slice(0, 3).join('. ')}.`,
         });
       }
     } else {
@@ -725,9 +913,13 @@ export async function optimizeBestParksForTrip(
           const endHrs = getEffectiveHours(endId, endSched, hasExtended, hasSpecial);
           const startCrowd = getDayOfWeekCrowdInfo(startId, dow, tripDowsSet, idx);
           const endCrowd = getDayOfWeekCrowdInfo(endId, dow, tripDowsSet, idx);
+          const startSeason = getSeasonalParkContext(resort, startId, dateIso, dow, true, idx);
+          const endSeason = getSeasonalParkContext(resort, endId, dateIso, dow, false, idx);
           const route = getParkHopRoute(startId, endId);
 
-          let score = Math.round(startCrowd.delta * 0.6 + endCrowd.delta * 0.6);
+          let score =
+            Math.round(startCrowd.delta * 0.6 + endCrowd.delta * 0.6) +
+            Math.round(startSeason.delta * 0.6 + endSeason.delta * 0.6);
           const startName = PARKS.find((p) => p.id === startId)!.shortName;
           const endName = PARKS.find((p) => p.id === endId)!.shortName;
           let morningNote = '';
@@ -780,11 +972,13 @@ export async function optimizeBestParksForTrip(
             score -= 18;
           }
 
+          const seasonalNote = endId === 'epcot' ? endSeason.note : startSeason.note;
+
           dayOpts.push({
             primaryParkId: startId,
             hopParkIds: [endId],
             baseScore: score,
-            reason: `${dowLabel}: ${morningNote}, then ${eveningNote}.`,
+            reason: `${dowLabel}: ${morningNote}, then ${eveningNote}. ${seasonalNote}.`,
           });
         }
       }

@@ -1485,6 +1485,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                     >
                       Thrill Data: Best &amp; Worst Days at Disney World
                     </a>
+                    <a
+                      href="https://touringplans.com/blog/time-year-affects-disney-world-trip/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      TouringPlans: How Time of Year Affects Crowds
+                    </a>
                   </>
                 ) : (
                   <>
@@ -1495,6 +1503,14 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                       style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
                     >
                       TouringPlans: Best Days for Disneyland &amp; DCA Study
+                    </a>
+                    <a
+                      href="https://touringplans.com/disneyland-resort/crowd-calendar"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--brand-blue)', textDecoration: 'underline' }}
+                    >
+                      TouringPlans: Disneyland Seasonal Crowd Calendar
                     </a>
                     <a
                       href="https://talk.thrill-data.com/blogs/entry/18-disneyland-resort-july-23-wait-time-recap/"

@@ -63,7 +63,7 @@ import {
   getMultiPassBookingCheatSheet,
   getUpcomingRefurbishments,
   optimizeBestParksForTrip,
-  type DayParkRanking,
+  type DayFullBreakdown,
   type LiveAttractionStatus,
   type OptimizedDayRecommendation,
 } from '../utils/liveOperations';
@@ -272,7 +272,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
     dayLabel: string;
     parksLabel: string;
     reason: string;
-    rankings: DayParkRanking[];
+    breakdown: DayFullBreakdown;
   }> | null>(null);
   const [showFullBreakdown, setShowFullBreakdown] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
@@ -1211,7 +1211,7 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
             .filter(Boolean)
             .join(' → '),
           reason: r.reason,
-          rankings: r.rankings,
+          breakdown: r.breakdown,
         }))
       );
     } finally {
@@ -1478,12 +1478,10 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                 >
                   <div style={{ fontSize: '0.75rem', color: '#475569' }}>
                     <strong style={{ color: 'var(--brand-navy)' }}>
-                      Full Day-by-Day Park Rankings:
+                      Full Day-by-Day Breakdown:
                     </strong>{' '}
-                    Parks are ranked #1 to #{tripOptimizationNote[0]?.rankings.length ?? 4} by
-                    single-day fit (hours, seasonal crowd trends, special events, pricing, weather,
-                    and transit), with trip-wide balance notes explaining why each day’s winner was
-                    selected.
+                    Why each day’s park was selected—and why the other parks weren’t chosen for that
+                    day.
                   </div>
                   {tripOptimizationNote.map((row) => (
                     <div
@@ -1516,103 +1514,102 @@ export const DynamicItinerary: React.FC<DynamicItineraryProps> = ({
                           style={{
                             fontSize: '0.72rem',
                             fontWeight: 700,
-                            color: 'var(--brand-blue)',
+                            color: '#15803d',
                           }}
                         >
-                          Selected: {row.parksLabel}
+                          Recommended: {row.breakdown.chosen.label} ({row.breakdown.chosen.hoursLabel})
                         </span>
                       </div>
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                        {row.rankings.map((entry) => (
-                          <div
-                            key={`${row.dayLabel}-${entry.label}`}
-                            style={{
-                              padding: '7px 9px',
-                              borderRadius: 7,
-                              background: entry.isSelected ? '#f0fdf4' : '#f8fafc',
-                              border: entry.isSelected
-                                ? '1px solid #86efac'
-                                : '1px solid #e2e8f0',
-                            }}
-                          >
+                      {/* Chosen Park */}
+                      <div
+                        style={{
+                          padding: '7px 9px',
+                          borderRadius: 7,
+                          background: '#f0fdf4',
+                          border: '1px solid #86efac',
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            color: '#15803d',
+                            marginBottom: 4,
+                          }}
+                        >
+                          Why {row.breakdown.chosen.label} was chosen:
+                        </div>
+                        <ul
+                          style={{
+                            margin: 0,
+                            paddingLeft: 16,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 2,
+                            fontSize: '0.74rem',
+                            color: '#1e293b',
+                            lineHeight: 1.38,
+                          }}
+                        >
+                          {row.breakdown.chosen.reasons.map((rText, rIdx) => (
+                            <li key={`chosen-${row.dayLabel}-${rIdx}`}>{rText}</li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* Other Parks Not Chosen */}
+                      <div
+                        style={{
+                          padding: '7px 9px',
+                          borderRadius: 7,
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            color: '#475569',
+                          }}
+                        >
+                          Why the other parks were not chosen:
+                        </div>
+                        {row.breakdown.notChosen.map((alt) => (
+                          <div key={`alt-${row.dayLabel}-${alt.label}`} style={{ fontSize: '0.74rem' }}>
                             <div
                               style={{
                                 display: 'flex',
-                                alignItems: 'center',
                                 justifyContent: 'space-between',
-                                flexWrap: 'wrap',
+                                alignItems: 'center',
                                 gap: 6,
-                                marginBottom: 4,
                               }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    minWidth: 22,
-                                    height: 20,
-                                    padding: '0 5px',
-                                    borderRadius: 999,
-                                    fontSize: '0.7rem',
-                                    fontWeight: 800,
-                                    background: entry.isSelected ? '#15803d' : '#e2e8f0',
-                                    color: entry.isSelected ? '#ffffff' : '#334155',
-                                  }}
-                                >
-                                  #{entry.rank}
-                                </span>
-                                <strong style={{ fontSize: '0.79rem', color: 'var(--brand-navy)' }}>
-                                  {entry.label}
-                                </strong>
-                                {entry.isSelected && (
-                                  <span
-                                    style={{
-                                      fontSize: '0.68rem',
-                                      fontWeight: 700,
-                                      color: '#15803d',
-                                      background: '#dcfce7',
-                                      padding: '1px 6px',
-                                      borderRadius: 999,
-                                    }}
-                                  >
-                                    Chosen for This Day
-                                  </span>
-                                )}
-                              </div>
-                              <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
-                                {entry.hoursLabel}
+                              <strong style={{ color: 'var(--brand-navy)' }}>{alt.label}</strong>
+                              <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                                {alt.hoursLabel}
                               </span>
                             </div>
-
                             <ul
                               style={{
                                 margin: '2px 0 0 0',
                                 paddingLeft: 16,
                                 display: 'flex',
                                 flexDirection: 'column',
-                                gap: 2,
-                                fontSize: '0.74rem',
-                                color: '#334155',
-                                lineHeight: 1.38,
+                                gap: 1,
+                                color: '#475569',
+                                lineHeight: 1.36,
                               }}
                             >
-                              {entry.factors.map((f, fIdx) => {
-                                const dotColor =
-                                  f.impact === 'positive'
-                                    ? '#15803d'
-                                    : f.impact === 'negative'
-                                      ? '#b45309'
-                                      : '#64748b';
-                                return (
-                                  <li key={`${entry.label}-f-${fIdx}`}>
-                                    <strong style={{ color: dotColor }}>{f.label}:</strong>{' '}
-                                    {f.detail}
-                                  </li>
-                                );
-                              })}
+                              {alt.reasons.map((altReason, aIdx) => (
+                                <li key={`alt-${row.dayLabel}-${alt.label}-${aIdx}`}>
+                                  {altReason}
+                                </li>
+                              ))}
                             </ul>
                           </div>
                         ))}
